@@ -62,6 +62,7 @@ def test_ffnagent_records_baseline_after_loading_and_cache_trim(monkeypatch: pyt
         self.proc_id = ProcUniqId.current()
         self.local_rank = 0
         self.device = 1
+        self.observation_request = None
 
     monkeypatch.setattr(torch.cuda, "mem_get_info", baseline)
     monkeypatch.setattr(

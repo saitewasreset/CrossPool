@@ -63,6 +63,7 @@ def test_participant_stops_before_plan_or_retains_owner_after_plan(
         layer_kind=LayerKind.DENSE,
         hidden_size=16,
         intermediate_size=32,
+        observation_outdir=Path("/unused-observation"),
     )
     sent: list[object] = []
 
@@ -89,6 +90,10 @@ def test_participant_stops_before_plan_or_retains_owner_after_plan(
         assert not sent
         raise OwnerRetained
 
+    monkeypatch.setattr(
+        torch.cuda, "get_device_properties", lambda device: SimpleNamespace(uuid="44444444-4444-4444-8444-444444444444")
+    )
+    monkeypatch.setattr(participant.timeline, "configure_policy", lambda *args: None)
     monkeypatch.setattr(torch.cuda, "set_device", lambda device: None)
     monkeypatch.setattr(participant.xpool.native, "initialize", lambda *args: None)
     monkeypatch.setattr(participant.xpool.native.fabric, "join", join)
