@@ -3,6 +3,7 @@
 /// \file xpool/devkit/adapters.cuh
 /// \brief Compile-visible composition of built-in Device hook adapters.
 
+#include <xpool/fabric/association.hpp>
 #include <xpool/fabric/hooks.cuh>
 #include <xpool/hooks/registry.cuh>
 #include <xpool/macros.hpp>
@@ -27,6 +28,17 @@ struct DeviceAdapter {
 };
 
 } // namespace xpool::devkit::fabric_observer
+
+namespace xpool::devkit::association_observer {
+
+/// Device adapter for the copied Transport-to-Fabric entry relation.
+struct DeviceAdapter {
+  /// Borrow the prepared Fabric identity and submit 450 to its existing Source.
+  /// Runs synchronously on the Point's elected thread and retains no pointers.
+  static XPOOL_DEVICE_HOOK_FN(xpool::hooks::FabricAtnAgentAssociationEvent, observe, context);
+};
+
+} // namespace xpool::devkit::association_observer
 
 namespace xpool::devkit::ffn_routing_observer {
 
@@ -53,8 +65,8 @@ struct DeviceAdapter {
 namespace xpool::devkit {
 
 /// Compile-time catalog of built-in Device devkit adapters.
-using DeviceAdapters = xpool::hooks::DeviceAdapterRegistry<xpool::devkit::transport_observer::DeviceAdapter,
-                                                           xpool::devkit::fabric_observer::DeviceAdapter,
-                                                           xpool::devkit::ffn_routing_observer::DeviceAdapter>;
+using DeviceAdapters = xpool::hooks::DeviceAdapterRegistry<
+    xpool::devkit::transport_observer::DeviceAdapter, xpool::devkit::fabric_observer::DeviceAdapter,
+    xpool::devkit::association_observer::DeviceAdapter, xpool::devkit::ffn_routing_observer::DeviceAdapter>;
 
 } // namespace xpool::devkit

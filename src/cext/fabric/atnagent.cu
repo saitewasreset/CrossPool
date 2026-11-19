@@ -8,6 +8,7 @@
 #include <nvshmem.h>
 
 #include <xpool/abort.hpp>
+#include <xpool/fabric/association.hpp>
 #include <xpool/fabric/protocol.cuh>
 #include <xpool/ffn.hpp>
 #include <xpool/hooks.cuh>
@@ -121,7 +122,8 @@ XPOOL_DEVICE_FN xpool::ffn::ResultCode converge_failure(const ArenaView &arena,
 } // namespace
 
 XPOOL_DEVICE_FN xpool::ffn::ResultCode execute(const ArenaView &arena,
-                                               const xpool::transport::ArenaView &transport_arena) {
+                                               const xpool::transport::ArenaView &transport_arena,
+                                               xpool::transport::OperationFact operation) {
   const auto group = cooperative_groups::this_thread_block();
   XPOOL_DEVICE_SHARED InvocationContext context;
   XPOOL_DEVICE_SHARED std::uint64_t invocation_sequence;
@@ -164,8 +166,12 @@ XPOOL_DEVICE_FN xpool::ffn::ResultCode execute(const ArenaView &arena,
         .kind = xpool::hooks::FabricAtnAgentProtocolEvent::Kind::SubmissionPrepared,
         .submission = &submission.record};
     xpool::hooks::FabricAtnAgentProtocolEvent::prepare(prepared);
-    // Independent association listeners belong here: the actual Submission
-    // and its observation identity both exist, before ordinary Prepared.
+    // Both observation points consume this materialized Submission and its
+    // prepared identity; neither event reservation controls the other.
+    xpool::hooks::FabricAtnAgentAssociationEvent::hooks({.operation = operation,
+                                                         .submission = submission.record,
+                                                         .instance_rank = transport_arena.layout().instance_rank,
+                                                         .pe = static_cast<std::int32_t>(context.atnagent_index)});
     xpool::hooks::FabricAtnAgentProtocolEvent::hooks(prepared);
   }
   group.sync();
