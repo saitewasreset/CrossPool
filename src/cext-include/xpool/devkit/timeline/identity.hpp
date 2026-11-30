@@ -7,7 +7,6 @@
 #include <memory>
 #include <memory_resource>
 #include <mutex>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,14 +53,6 @@ struct RegisteredProcess {
   std::uint64_t start_key = 0;
 };
 
-/// One machine-creation Host monotonic domain shared by its processes.
-struct RegisteredHostClock {
-  /// Positive Run-local metadata reference.
-  std::uint64_t id;
-  /// Actual machine-creation UUID, shared across its registered processes.
-  IdentityUuid host_creation_id;
-};
-
 /// A Device Producer's fixed clock identity. Physical mapping and epoch are
 /// copied from actual preparation facts, not inferred from a device index.
 struct RegisteredDevice {
@@ -85,31 +76,13 @@ struct RegisteredGeneration {
   std::pmr::string fabric_generation;
 };
 
-class IdentityDirectory;
-
-/// Stable immutable dictionary prefix. New registration may append disjoint
-/// entries, while these spans and their strings remain unchanged. Retain this
-/// value through serialization; it keeps the directory and Host budget alive.
-struct IdentityDefinitions {
-  /// Keeps every referenced definition, string and Host budget alive.
-  std::shared_ptr<const IdentityDirectory> owner;
-  /// Complete process/Host-Producer prefix at capture.
-  std::span<const RegisteredProcess> processes;
-  /// All Host domains referenced by that process prefix.
-  std::span<const RegisteredHostClock> host_clocks;
-  /// Complete Device-Producer/clock prefix at capture.
-  std::span<const RegisteredDevice> devices;
-  /// Production Generation references defined by that prefix.
-  std::span<const RegisteredGeneration> generations;
-};
-
 /// Launcher-owned bounded identity directory for one Run. All registrations
 /// are cold preparation calls before related Capture/Event use. Definitions
 /// stay immutable for the Run; retired processes/Generations are never evicted
 /// to reuse IDs. Capacity exhaustion rejects new preparation explicitly.
 /// This directory establishes identity, not metadata JSON schema, topology,
 /// actual process liveness, CUDA mapping ownership or peer-detach proof.
-class IdentityDirectory : public std::enable_shared_from_this<IdentityDirectory> {
+class IdentityDirectory {
   class ConstructionKey {
     friend class IdentityDirectory;
     ConstructionKey() = default;
@@ -146,9 +119,6 @@ public:
   /// and clock counters; topology definitions remain with metadata preparation.
   /// \throws CollectionError for empty string, capacity or identity exhaustion.
   std::uint64_t register_generation(std::string_view fabric_generation);
-  /// Capture a complete registered prefix under the cold mutex. No allocation
-  /// occurs; later append cannot invalidate these fixed-capacity spans.
-  IdentityDefinitions definitions() const;
   /// Close new identity admission; existing identical definitions remain valid.
   void stop();
   /// Whether a positive u64 namespace exhausted and closed new preparation.
@@ -166,7 +136,6 @@ private:
   const IdentityUuid run_;
   BudgetMemoryResource resource_;
   std::pmr::vector<RegisteredProcess> processes_;
-  std::pmr::vector<RegisteredHostClock> host_clocks_;
   std::pmr::vector<RegisteredDevice> devices_;
   std::pmr::vector<RegisteredGeneration> generations_;
   const std::size_t process_capacity_;

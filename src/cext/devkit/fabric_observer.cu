@@ -111,14 +111,7 @@ void prepare(std::shared_ptr<timeline::MetadataRegistry> metadata, std::uint64_t
   auto routing_elements = std::size_t{0};
   if (!config.atnagent && policy->observers.ffn_routing_observer.enable) {
     const auto rank = static_cast<std::size_t>(pe) - projection.atnagent_count;
-    for (const auto &instance : projection.instances)
-      for (const auto &layer : instance.layers)
-        if (layer.kind == xpool::ffn::LayerKind::Moe && !layer.ffnagent_indices.empty() &&
-            layer.ffnagent_indices.front() == rank)
-          routing_elements =
-              std::max(routing_elements, xpool::utils::checked::prod(std::max(instance.decode_payload_row_capacity,
-                                                                              instance.prefill_payload_row_capacity),
-                                                                     layer.effective_topk));
+    routing_elements = xpool::devkit::ffn_routing_observer::element_capacity(projection, rank);
   }
   const auto routing_bytes = xpool::devkit::ffn_routing_observer::allocation_bytes(routing_elements);
   auto budgets = preparation.fabric_budgets(

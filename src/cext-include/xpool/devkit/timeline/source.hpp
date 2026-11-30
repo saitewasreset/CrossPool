@@ -9,8 +9,8 @@
 #include <span>
 #include <type_traits>
 
-#include <xpool/devkit/timeline/buffer.hpp>
 #include <xpool/devkit/timeline/counter.hpp>
+#include <xpool/devkit/timeline/detail/eventslots.hpp>
 #include <xpool/macros.hpp>
 
 namespace xpool::devkit::timeline {
@@ -77,6 +77,23 @@ struct SourceCounts {
   /// Whether source sequence or private slot generation exhausted.
   bool identity_exhausted = false;
 };
+
+namespace detail {
+
+/// Check the C0 attempt equation without adding potentially saturated outcomes.
+template <class Counts>
+XPOOL_HOST_DEVICE_FN constexpr bool attempts_conserved(const Counts &counts, std::uint64_t pending) noexcept {
+  auto remaining = counts.attempted;
+  const std::uint64_t outcomes[] = {counts.committed, counts.dropped_full, counts.abandoned, pending};
+  for (const auto value : outcomes) {
+    if (value > remaining)
+      return false;
+    remaining -= value;
+  }
+  return remaining == 0;
+}
+
+} // namespace detail
 
 /// Cumulative source evidence sampled by a collection lane. pending is usable
 /// only when pending_known is true; active sampling never invents a final zero.
@@ -210,7 +227,7 @@ public:
 
 private:
   const BatchSource source_;
-  HostSlotPool pool_;
+  detail::EventSlots pool_;
   SourceState &state_;
 };
 

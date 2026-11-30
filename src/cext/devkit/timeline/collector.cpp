@@ -170,26 +170,29 @@ void Collector::seal_source(SourceCounts counts) {
     throw CollectionError(CollectionErrorCode::Transfer, source_.producer,
                           "xpool source finalization requires closed admission and one immutable image");
   }
-  if (counts.exact_totals) {
-    auto remaining = counts.attempted;
-    const std::uint64_t outcomes[] = {counts.committed, counts.dropped_full, counts.abandoned, counts.pending};
-    auto consistent = !counts.counter_exhausted && counts.last_attempted_sequence == counts.attempted;
-    for (const auto value : outcomes) {
-      if (value > remaining) {
-        consistent = false;
-        break;
-      }
-      remaining -= value;
-    }
-    if (!consistent || remaining != 0) {
-      throw CollectionError(CollectionErrorCode::Transfer, source_.producer,
-                            "xpool final source image violates attempt conservation");
-    }
+  if (counts.exact_totals && (counts.counter_exhausted || counts.last_attempted_sequence != counts.attempted ||
+                              !detail::attempts_conserved(counts, counts.pending))) {
+    throw CollectionError(CollectionErrorCode::Transfer, source_.producer,
+                          "xpool final source image violates attempt conservation");
   }
   observe_source({.counts = counts, .pending_known = true});
   final_source_ = counts;
   source_closed_.store(true, std::memory_order_release);
   batches_.stop();
+}
+
+bool Collector::acquire_batch() {
+  if (!held_.acquired) {
+    held_ = batches_.try_acquire();
+    offset_ = 0;
+  }
+  return held_.acquired;
+}
+
+void Collector::release_batch() {
+  if (!batches_.release(held_.token))
+    invalid_release("underlying host batch rejected its read generation");
+  held_ = {};
 }
 
 bool Collector::current(ConsumeToken token) const noexcept {
@@ -213,14 +216,8 @@ PollResult poll(Collector &collector, std::uint32_t max_events) {
     throw CollectionError(CollectionErrorCode::ResourceBudget, collector.source_.producer,
                           "xpool consume identity range exhausted");
   }
-  if (!collector.held_.acquired) {
-    collector.held_ = collector.batches_.try_acquire();
-    if (!collector.held_.acquired) {
-      return {};
-    }
-    collector.offset_ = 0;
-    collector.accumulated_ = {};
-  }
+  if (!collector.acquire_batch())
+    return {};
   collector.issued_ = std::min<std::size_t>(max_events, collector.held_.view.events.size() - collector.offset_);
   collector.active_ = true;
   collector.reported_ = false;
@@ -236,8 +233,6 @@ void Collector::report(ConsumeToken token, BatchOutcome outcome) {
   if (outcome.exported > issued_ || outcome.post_commit_lost != issued_ - outcome.exported) {
     invalid_release("report must cover exactly the issued prefix");
   }
-  accumulated_.exported += outcome.exported;
-  accumulated_.post_commit_lost += outcome.post_commit_lost;
   exported_.add(outcome.exported);
   lost_.add(outcome.post_commit_lost);
   reported_ = true;
@@ -258,23 +253,12 @@ std::uint64_t Collector::discard_ready() {
   }
   auto count = std::uint64_t{0};
   for (auto index = std::size_t{0}; index < batches_.batch_capacity(); ++index) {
-    if (!held_.acquired) {
-      held_ = batches_.try_acquire();
-      offset_ = 0;
-      accumulated_ = {};
-    }
-    if (!held_.acquired) {
+    if (!acquire_batch())
       break;
-    }
     const auto remaining = held_.view.events.size() - offset_;
-    accumulated_.post_commit_lost += remaining;
     lost_.add(remaining);
     count += remaining;
-    if (batches_.report(held_.token, accumulated_) != BatchReportStatus::Recorded ||
-        batches_.release(held_.token) != BatchReleaseStatus::Released) {
-      invalid_release("discard could not retire its acquired generation");
-    }
-    held_ = {};
+    release_batch();
   }
   return count;
 }
@@ -290,12 +274,7 @@ void release(Collector &collector, ConsumeToken token) {
   collector.active_ = false;
   collector.reported_ = false;
   if (collector.offset_ == collector.held_.view.events.size()) {
-    const auto recorded = collector.batches_.report(collector.held_.token, collector.accumulated_);
-    if (recorded != BatchReportStatus::Recorded ||
-        collector.batches_.release(collector.held_.token) != BatchReleaseStatus::Released) {
-      collector.invalid_release("underlying host batch did not accept its complete outcome");
-    }
-    collector.held_ = {};
+    collector.release_batch();
   }
 }
 
@@ -303,12 +282,8 @@ void Collector::finish_export() {
   if (!source_closed() || active_ || held_.acquired) {
     invalid_release("export retirement requires a closed source and retired leases");
   }
-  held_ = batches_.try_acquire();
-  if (held_.acquired) {
-    offset_ = 0;
-    accumulated_ = {};
+  if (acquire_batch())
     invalid_release("ready batches still require publication or counted discard");
-  }
   const auto exported = exported_.quiescent();
   const auto lost = lost_.quiescent();
   if (exported.exhausted || lost.exhausted || exported.value > final_source_.committed ||
@@ -421,19 +396,7 @@ QualitySnapshot quality(const Collector &collector) {
       source_closed && !transfer_uncertain ? std::optional<std::uint64_t>{source_values.pending} : std::nullopt;
   result.exact_totals = source_closed && export_closed && source_values.exact_totals && !result.counter_exhausted &&
                         result.stop_reason != StopReason::MetadataUnavailable && !transfer_uncertain;
-  if (result.exact_totals) {
-    auto remaining = result.counters.attempted;
-    const std::uint64_t accounted[] = {result.counters.committed, result.counters.dropped_full,
-                                       result.counters.abandoned, source_values.pending};
-    for (const auto value : accounted) {
-      if (value > remaining) {
-        result.exact_totals = false;
-        break;
-      }
-      remaining -= value;
-    }
-    result.exact_totals = result.exact_totals && remaining == 0;
-  }
+  result.exact_totals = result.exact_totals && detail::attempts_conserved(result.counters, source_values.pending);
   result.tail = source_closed && export_closed && !transfer_uncertain
                     ? (source_values.pending == 0 ? Tail::Complete : Tail::Pending)
                     : Tail::Unknown;

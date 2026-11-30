@@ -12,26 +12,6 @@ DiskBudget::DiskBudget(std::uint64_t limit, std::uint64_t metadata_reserve)
   }
 }
 
-DiskBudget::Extent::Extent(Extent &&other) noexcept
-    : budget_(std::exchange(other.budget_, nullptr)), bytes_(std::exchange(other.bytes_, 0)) {}
-DiskBudget::Extent &DiskBudget::Extent::operator=(Extent &&other) noexcept {
-  if (this != &other) {
-    budget_ = std::exchange(other.budget_, nullptr);
-    bytes_ = std::exchange(other.bytes_, 0);
-  }
-  return *this;
-}
-bool DiskBudget::Extent::replaced_by(Extent &&replacement) noexcept {
-  if (&replacement == this || replacement.budget_ == nullptr || (budget_ != nullptr && budget_ != replacement.budget_))
-    return false;
-  if (budget_ != nullptr) {
-    const auto lock = std::lock_guard{budget_->mutex_};
-    budget_->used_ -= bytes_;
-  }
-  *this = std::move(replacement);
-  return true;
-}
-
 DiskBudget::Reservation DiskBudget::reserve(std::uint64_t bytes, DiskKind kind, std::uint64_t producer) {
   const auto lock = std::lock_guard{mutex_};
   const auto ceiling = kind == DiskKind::Data ? limit_ - metadata_reserve_ : limit_;
@@ -73,17 +53,6 @@ void DiskBudget::Reservation::retain(std::uint64_t bytes) {
   budget_->used_ += bytes;
   budget_ = nullptr;
   bytes_ = 0;
-}
-
-DiskBudget::Extent DiskBudget::Reservation::retain_extent(std::uint64_t bytes) {
-  auto *budget = budget_;
-  retain(bytes);
-  return {*budget, bytes};
-}
-
-void DiskBudget::charge_existing(std::uint64_t bytes) {
-  auto reservation = reserve(bytes, DiskKind::Metadata);
-  reservation.retain(bytes);
 }
 
 DiskReport DiskBudget::report() const {

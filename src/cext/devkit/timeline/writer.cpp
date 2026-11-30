@@ -14,7 +14,6 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-#include <xpool/devkit/timeline/digest.hpp>
 #include <xpool/devkit/timeline/identity.hpp>
 #include <xpool/devkit/timeline/json.hpp>
 
@@ -34,22 +33,19 @@ std::filesystem::path run_directory(std::string_view outdir, const BatchSource &
   return std::filesystem::path{outdir} / ("timeline." + std::string{run.data(), run.size()});
 }
 
-RawWriter::RawWriter(BatchSource source, std::filesystem::path outdir, MemoryBudget &host, DiskBudget &disk,
-                     std::size_t chunk_bytes, std::size_t metadata_capacity)
-    : source_(source), host_(host), disk_(disk), chunk_bytes_(chunk_bytes), metadata_capacity_(metadata_capacity),
-      path_resource_(host, MemoryKind::Writer, source.producer), directories_(&path_resource_),
-      final_path_(&path_resource_), temporary_path_(&path_resource_),
-      registry_resource_(host, MemoryKind::Metadata, source.producer), metadata_(&registry_resource_) {
-  if (source.producer == 0 || source.clock_domain_id == 0 || outdir.empty() || !outdir.is_absolute() ||
-      outdir.native().size() > 4096 || chunk_bytes < Chunk::required_bytes(1) || chunk_bytes > Chunk::maximum_bytes ||
-      metadata_capacity == 0) {
-    throw CollectionError(CollectionErrorCode::ResourceBudget, source.producer, "xpool raw Writer sizing is invalid");
+RawWriter::RawWriter(const MetadataCatalog &catalog, std::filesystem::path outdir, MemoryBudget &host, DiskBudget &disk,
+                     std::size_t chunk_bytes)
+    : catalog_(catalog), source_(catalog.source()), host_(host), disk_(disk), chunk_bytes_(chunk_bytes),
+      path_resource_(host, MemoryKind::Writer, source_.producer), directories_(&path_resource_),
+      final_path_(&path_resource_), temporary_path_(&path_resource_) {
+  if (source_.producer == 0 || source_.clock_domain_id == 0 || outdir.empty() || !outdir.is_absolute() ||
+      outdir.native().size() > 4096 || chunk_bytes < Chunk::required_bytes(1) || chunk_bytes > Chunk::maximum_bytes) {
+    throw CollectionError(CollectionErrorCode::ResourceBudget, source_.producer, "xpool raw Writer sizing is invalid");
   }
   directories_.reserve(4);
   directories_.emplace_back(outdir.lexically_normal().native());
   final_path_.reserve(directories_.front().size() + 128);
   temporary_path_.reserve(directories_.front().size() + 132);
-  metadata_.reserve(metadata_capacity_);
   scratch_ = static_cast<std::byte *>(
       host_.allocate_storage(chunk_bytes_, alignof(std::max_align_t), MemoryKind::Writer, source_.producer));
 }
@@ -157,43 +153,21 @@ void RawWriter::publish_attachment(std::string_view path, std::span<const std::b
   publish_file(bytes, index ? DiskKind::Metadata : DiskKind::Data);
 }
 
-MetadataPublication RawWriter::publish_metadata(std::uint64_t revision, std::span<const std::byte> bytes) {
-  const auto lock = std::lock_guard{directory_mutex_};
-  if (revision == 0 || (!metadata_.empty() && revision <= metadata_.back().revision) ||
-      metadata_.size() == metadata_capacity_ || bytes.empty() || bytes.back() != std::byte{'\n'}) {
-    throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
-                          "xpool metadata needs bounded increasing revisions and a final newline");
-  }
-  const auto result = MetadataPublication{revision, sha256(bytes)};
-  publish_metadata_directories(result, bytes);
-  // Capacity is reserved before service and this trivial value cannot throw.
-  metadata_.push_back(result);
-  return result;
-}
-
-void RawWriter::publish_metadata_directories(const MetadataPublication &publication, std::span<const std::byte> bytes) {
+void RawWriter::publish_metadata_directories(const MetadataRevision &document) {
   for (auto directory = std::size_t{0}; directory < directories_.size(); ++directory) {
-    if (directory_metadata_[directory] >= publication.revision)
+    if (directory_metadata_[directory] >= document.revision)
       continue;
     begin_path("metadata.", directory);
     append_number(source_.producer);
     final_path_ += '.';
-    append_number(publication.revision);
+    append_number(document.revision);
     final_path_ += ".json";
-    publish_file(bytes, DiskKind::Metadata);
-    directory_metadata_[directory] = publication.revision;
+    publish_file(document.bytes, DiskKind::Metadata);
+    directory_metadata_[directory] = document.revision;
   }
 }
 
 void RawWriter::publish(BatchView batch) {
-  const auto lock = std::lock_guard{directory_mutex_};
-  const auto metadata = std::ranges::find(metadata_, batch.info.metadata_revision, &MetadataPublication::revision);
-  if (batch.source != source_ || metadata == metadata_.end() ||
-      !std::equal(batch.info.metadata_sha256_prefix.begin(), batch.info.metadata_sha256_prefix.end(),
-                  metadata->sha256.begin())) {
-    throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
-                          "xpool chunk requires its exact published source metadata");
-  }
   const auto sequence = chunks_.try_next();
   if (sequence == 0) {
     throw CollectionError(CollectionErrorCode::ResourceBudget, source_.producer, "xpool chunk identities exhausted");
@@ -213,37 +187,28 @@ void RawWriter::publish(BatchView batch) {
   publish_file(encoded, DiskKind::Data);
 }
 
-void RawWriter::publish_pending_metadata(const MetadataCatalog &catalog) {
+void RawWriter::publish_pending_metadata() {
   const auto lock = std::lock_guard{directory_mutex_};
-  const auto count = catalog.size();
+  const auto count = catalog_.size();
   if (count != 0)
-    ensure_metadata(catalog.at(count - 1)->revision, catalog);
+    ensure_metadata(catalog_.at(count - 1)->revision);
 }
 
-void RawWriter::ensure_metadata(std::uint64_t revision, const MetadataCatalog &catalog) {
-  if (source_ != catalog.source())
-    throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
-                          "xpool writer metadata catalog belongs to another source");
-  for (auto index = std::size_t{0}; index < catalog.size(); ++index) {
-    const auto document = *catalog.at(index);
+MetadataRevision RawWriter::ensure_metadata(std::uint64_t revision) {
+  const auto count = catalog_.size();
+  for (auto index = std::size_t{0}; index < count; ++index) {
+    const auto document = *catalog_.at(index);
     if (document.revision > revision)
       break;
-    const auto published = std::ranges::find(metadata_, document.revision, &MetadataPublication::revision);
-    if (published == metadata_.end())
-      publish_metadata(document.revision, document.bytes);
-    else if (published->sha256 != document.sha256)
-      throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
-                            "xpool immutable metadata revision has different bytes");
-    else
-      publish_metadata_directories(*published, document.bytes);
+    publish_metadata_directories(document);
     if (document.revision == revision)
-      return;
+      return document;
   }
   throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
                         "xpool writer cannot publish the batch's frozen metadata revision");
 }
 
-bool RawWriter::write_one(Collector &collector, const MetadataCatalog *catalog) {
+bool RawWriter::write_one(Collector &collector) {
   const auto lock = std::lock_guard{directory_mutex_};
   if (collector.source() != source_) {
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
@@ -261,12 +226,15 @@ bool RawWriter::write_one(Collector &collector, const MetadataCatalog *catalog) 
   if (!result.token) {
     return false;
   }
-  auto metadata_stage = catalog != nullptr;
+  auto metadata_stage = true;
   auto exported = std::uint64_t{0};
   try {
     auto batch = collector.view(*result.token);
-    if (catalog)
-      ensure_metadata(batch.info.metadata_revision, *catalog);
+    const auto document = ensure_metadata(batch.info.metadata_revision);
+    if (batch.source != source_ || !std::equal(batch.info.metadata_sha256_prefix.begin(),
+                                               batch.info.metadata_sha256_prefix.end(), document.sha256.begin()))
+      throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
+                            "xpool chunk requires its exact published source metadata");
     metadata_stage = false;
     // Split without copying payloads; every successful prefix keeps its real
     // publication outcome even if a subsequent directory fails.

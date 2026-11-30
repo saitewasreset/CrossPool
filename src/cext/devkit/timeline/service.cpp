@@ -125,8 +125,8 @@ void CollectionService::add(Entry entry, BatchInfo initial, std::filesystem::pat
   if (entry.device && (entry.device->transfer_uncertain_ || entry.device->retired()))
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source.producer,
                           "xpool Device registration cannot reuse uncertain or retired storage");
-  entry.writer = make_budgeted_shared<RawWriter>(host_, MemoryKind::Writer, source.producer, source, std::move(outdir),
-                                                 *host_, *disk_, chunk_bytes, entry.metadata->capacity());
+  entry.writer = make_budgeted_shared<RawWriter>(host_, MemoryKind::Writer, source.producer, *entry.metadata,
+                                                 std::move(outdir), *host_, *disk_, chunk_bytes);
   // A running Graph lane cannot observe a half-initialized Device entry. All
   // writer/read owners above coexist before this late Source allocates CUDA.
   if (started_ && entry.device && !entry.device->initialized_)
@@ -404,10 +404,10 @@ void CollectionService::write() {
         continue;
       auto &collector = entry.collector();
       try {
-        const auto wrote = entry.writer->write_one(collector, entry.metadata.get());
+        const auto wrote = entry.writer->write_one(collector);
         if (collected && !wrote && attachments_done) {
           if (!collector.stop_requested())
-            entry.writer->publish_pending_metadata(*entry.metadata);
+            entry.writer->publish_pending_metadata();
           collector.finish_export();
           entry.finished = true;
         } else {

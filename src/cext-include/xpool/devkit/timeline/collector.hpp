@@ -13,6 +13,7 @@
 
 #include <xpool/devkit/timeline/batch.hpp>
 #include <xpool/devkit/timeline/collection.hpp>
+#include <xpool/devkit/timeline/counter.hpp>
 #include <xpool/devkit/timeline/fabricrecording.hpp>
 #include <xpool/devkit/timeline/handoff.hpp>
 #include <xpool/devkit/timeline/quality.hpp>
@@ -108,6 +109,8 @@ private:
   friend PollResult poll(Collector &collector, std::uint32_t max_events);
   friend void release(Collector &collector, ConsumeToken token);
   friend QualitySnapshot quality(const Collector &collector);
+  bool acquire_batch();
+  void release_batch();
   bool current(ConsumeToken token) const noexcept;
   [[noreturn]] void invalid_release(const char *cause, bool stale = false) const;
 
@@ -121,7 +124,6 @@ private:
   std::uint64_t generation_ = 0;
   bool active_ = false;
   bool reported_ = false;
-  BatchOutcome accumulated_{};
   ConcurrentCounter copied_{};
   ConcurrentCounter exported_{};
   ConcurrentCounter lost_{};

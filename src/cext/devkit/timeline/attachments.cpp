@@ -29,8 +29,6 @@ struct AttachmentOwner {
   std::shared_ptr<MetadataRegistry> device;
   std::shared_ptr<HostChannel> host_channel;
   std::shared_ptr<DeviceChannel> device_channel;
-  std::shared_ptr<MetadataCatalog> host_catalog;
-  std::shared_ptr<MetadataCatalog> device_catalog;
   AttemptSequence templates;
   AttemptSequence executions;
   std::uint64_t generation;
@@ -74,7 +72,7 @@ public:
     owner_->host->add_artifact(sequence_, "graph_structure", MetadataArtifactStatus::Published, path,
                                sha256(std::as_bytes(std::span{bytes})));
     owner_->host->ensure_revision();
-    writer.publish_pending_metadata(*owner_->host_catalog);
+    writer.publish_pending_metadata();
   }
 
 private:
@@ -115,7 +113,7 @@ public:
           1, "routing", published ? MetadataArtifactStatus::Published : MetadataArtifactStatus::PublishFailed,
           published_path, published_hash);
       owner_->device->ensure_revision();
-      writer.publish_pending_metadata(*owner_->device_catalog);
+      writer.publish_pending_metadata();
     } catch (const std::exception &secondary) {
       if (failure) {
         LOG(ERROR) << "xpool Routing metadata publication also failed: "
@@ -214,14 +212,13 @@ void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr
   current->service = preparation.collection_service();
   if (auto shared = current->service->device_source(device->source())) {
     current->device_channel = shared->channel;
-    current->device_catalog = shared->metadata;
     current->borrowed = true;
   }
   if (graph_enabled || metadata_only) {
-    current->host_catalog = MetadataCatalog::create(budgets->host, host->source());
-    const auto info = host->initialize_catalog(current->host_catalog);
+    const auto catalog = MetadataCatalog::create(budgets->host, host->source());
+    const auto info = host->initialize_catalog(catalog);
     current->host_channel = HostChannel::create(budgets->host, host->source(), info, 256, 4, 256);
-    current->service->add_host(current->host_channel, current->host_catalog,
+    current->service->add_host(current->host_channel, catalog,
                                run_directory(metadata_only ? routing_outdir : graph_outdir, host->source()),
                                policy->limits.chunk_bytes);
     current->service->register_directory(host->source(), metadata_only ? EvidenceClass::Routing : EvidenceClass::Graph,
@@ -235,7 +232,6 @@ void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr
         budgets->host->reserve(MemoryKind::Writer, routing_demand.host_bytes, device->source().producer);
     if (auto shared = current->service->device_source(device->source())) {
       current->device_channel = shared->channel;
-      current->device_catalog = shared->metadata;
       current->borrowed = true;
       current->routing_charge =
           current->budgets.device->reserve(MemoryKind::Events, routing_demand.device_bytes, device->source().producer);
@@ -253,12 +249,12 @@ void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr
                               "Complete Routing/Event/transfer demand exceeds Device budget");
       current->routing_charge =
           device_budget->reserve(MemoryKind::Events, routing_demand.device_bytes, device->source().producer);
-      current->device_catalog = MetadataCatalog::create(budgets->host, device->source());
-      const auto info = device->initialize_catalog(current->device_catalog);
+      const auto catalog = MetadataCatalog::create(budgets->host, device->source());
+      const auto info = device->initialize_catalog(catalog);
       current->budgets.device = device_budget;
       current->device_channel = DeviceChannel::prepare(budgets->host, device_budget, device->source(), info, ordinal,
                                                        policy->limits.device_event_slot_capacity, 4, 256);
-      current->service->add_device(current->device_channel, info, current->device_catalog,
+      current->service->add_device(current->device_channel, info, catalog,
                                    run_directory(routing_outdir, device->source()), policy->limits.chunk_bytes);
       current->device_channel->activate();
     }

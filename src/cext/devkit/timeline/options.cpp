@@ -3,42 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <limits>
-#include <string>
-#include <vector>
 
 #include <xpool/devkit/timeline/chunk.hpp>
 #include <xpool/devkit/timeline/error.hpp>
 #include <xpool/utils/checked.hpp>
 
 namespace xpool::devkit::timeline {
-
-std::size_t HostRequirements::required_bytes(std::uint64_t producer) const {
-  const auto values = std::array{events, control, transfer, delivery, writer, metadata, threads, serialization};
-  const auto names =
-      std::array{"events", "control", "transfer", "delivery", "writer", "metadata", "threads", "serialization"};
-  auto total = std::size_t{0};
-  for (auto index = std::size_t{0}; index < values.size(); ++index) {
-    if (!values[index])
-      throw CollectionError(CollectionErrorCode::ResourceBudget, producer,
-                            std::string{"xpool missing host requirement: "} + names[index]);
-    try {
-      total = xpool::utils::checked::sum(total, *values[index]);
-    } catch (const c10::Error &cause) {
-      throw CollectionError(CollectionErrorCode::ResourceBudget, producer, "xpool host requirement sum overflows",
-                            std::nullopt, cause.what_without_backtrace());
-    }
-  }
-  return total;
-}
-
-std::size_t HostRequirements::admit(std::size_t limit, std::uint64_t producer) const {
-  const auto total = required_bytes(producer);
-  if (limit == 0 || total > limit)
-    throw CollectionError(CollectionErrorCode::ResourceBudget, producer,
-                          "xpool host requirements exceed budget: required=" + std::to_string(total) +
-                              " limit=" + std::to_string(limit));
-  return total;
-}
 
 std::size_t Options::logical_device_minimum() const {
   try {
@@ -72,13 +42,6 @@ void Options::validate() const {
     throw CollectionError(CollectionErrorCode::ResourceBudget, 0, "xpool timeline policy violates resource bounds");
   if (enable && logical_device_minimum() > device_bytes)
     throw CollectionError(CollectionErrorCode::ResourceBudget, 0, "xpool device budget is below C0 logical minimum");
-}
-
-void Options::require_same_policy(const Options &peer) const {
-  validate();
-  peer.validate();
-  if (*this != peer)
-    throw CollectionError(CollectionErrorCode::ResourceBudget, 0, "xpool timeline participant policy mismatch");
 }
 
 } // namespace xpool::devkit::timeline

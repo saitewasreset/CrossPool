@@ -9,7 +9,6 @@
 #include <cuda/atomic>
 #include <cuda/std/span>
 
-#include <xpool/devkit/timeline/device.cuh>
 #include <xpool/devkit/timeline/devicesequence.cuh>
 #include <xpool/devkit/timeline/source.hpp>
 #include <xpool/macros.hpp>
@@ -27,15 +26,16 @@ public:
   XPOOL_DEVICE_FN DeviceEventSource(BatchSource source, cuda::std::span<Event> events,
                                     cuda::std::span<SlotControl> slots, SlotPoolState &pool_state,
                                     DeviceSourceState &state)
-      : source_(source), pool_(events, slots, pool_state), state_(state) {}
+      : source_(source),
+        pool_(events.data(), slots.data(), events.size() == slots.size() ? slots.size() : 0, pool_state),
+        state_(state) {}
 
   /// Allocate one positive identity for Reserved/Full, with bounded atomics and
   /// one scan. Calls accepted before concurrent stop may finish; later entries
   /// allocate nothing. Failed results grant zero tokens. Invalid registration
   /// or geometry is a violated setup precondition and grants no ownership.
   XPOOL_DEVICE_FN ReserveResult try_reserve() const {
-    if (source_.producer == 0 || source_.clock_domain_id == 0 || pool_.slots_.empty() ||
-        pool_.slots_.size() != pool_.events_.size()) {
+    if (source_.producer == 0 || source_.clock_domain_id == 0 || pool_.capacity_ == 0) {
       return {.status = ReserveStatus::Stopped};
     }
     auto gate = cuda::atomic_ref<std::uint64_t, cuda::thread_scope_device>{state_.admission};
@@ -168,27 +168,19 @@ public:
     const auto gate =
         cuda::atomic_ref<std::uint64_t, cuda::thread_scope_device>{state_.admission}.load(cuda::memory_order_acquire);
     auto stable = (gate & active_mask) == 0;
-    for (auto &slot : pool_.slots_) {
+    for (auto index = std::size_t{0}; index < pool_.capacity_; ++index) {
+      auto &slot = pool_.slots_[index];
       const auto word =
           cuda::atomic_ref<std::uint64_t, cuda::thread_scope_device>{slot.ownership}.load(cuda::memory_order_acquire);
-      const auto phase = DeviceSlotPool::phase_of(word);
-      if (phase == DeviceSlotPool::Phase::Reserved) {
+      const auto phase = detail::EventSlots::phase_of(word);
+      if (phase == detail::EventSlots::Phase::Reserved) {
         ++result.pending;
-      } else if (phase == DeviceSlotPool::Phase::Initializing || phase == DeviceSlotPool::Phase::Writing ||
-                 phase == DeviceSlotPool::Phase::Recycling) {
+      } else if (phase == detail::EventSlots::Phase::Initializing || phase == detail::EventSlots::Phase::Writing ||
+                 phase == detail::EventSlots::Phase::Recycling) {
         stable = false;
       }
     }
-    auto remaining = result.attempted;
-    const std::uint64_t terminal[] = {result.committed, result.dropped_full, result.abandoned, result.pending};
-    for (const auto value : terminal) {
-      if (value > remaining) {
-        stable = false;
-        break;
-      }
-      remaining -= value;
-    }
-    result.exact_totals = stable && remaining == 0 && !result.counter_exhausted;
+    result.exact_totals = stable && !result.counter_exhausted && detail::attempts_conserved(result, result.pending);
     return result;
   }
 
@@ -242,7 +234,7 @@ private:
   }
 
   BatchSource source_;
-  DeviceSlotPool pool_;
+  detail::EventSlots pool_;
   DeviceSourceState &state_;
 };
 

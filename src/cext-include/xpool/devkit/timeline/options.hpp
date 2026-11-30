@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/options.hpp
-/// \brief C0 preparation policy and checked, explicitly complete Host demands.
+/// \brief C0 preparation policy and fixed logical Device minimum.
 
 #include <cstddef>
 #include <cstdint>
@@ -9,37 +9,6 @@
 #include <optional>
 
 namespace xpool::devkit::timeline {
-
-/// Actual owner-declared Host allocation and peak-read requirements, in bytes.
-/// Each field must be supplied, including explicit zero for an inactive owner.
-/// Unknown sizes remain null and reject admission. Totals describe distinct
-/// physical storage, including rounding; inclusive pool totals are not added.
-struct HostRequirements {
-  /// Complete Host Event-pool layouts, including their own control/rounding.
-  std::optional<std::size_t> events;
-  /// Persistent control storage not already charged in another allocation.
-  std::optional<std::size_t> control;
-  /// Pinned Host receive frames and associated Host-only state.
-  std::optional<std::size_t> transfer;
-  /// Complete delivery pool, including batches currently held by Writer.
-  std::optional<std::size_t> delivery;
-  /// Writer-owned encoding scratch and persistent publication state.
-  std::optional<std::size_t> writer;
-  /// Bounded registered domains, names and exact metadata bytes.
-  std::optional<std::size_t> metadata;
-  /// Explicit worker stacks and guards, excluding already counted control.
-  std::optional<std::size_t> threads;
-  /// Peak serialization workspace, distinct from Writer's encoding allocation.
-  std::optional<std::size_t> serialization;
-
-  /// Sum all declared requirements, rejecting missing fields and size overflow.
-  /// \throws CollectionError resource_budget with the requesting Producer.
-  std::size_t required_bytes(std::uint64_t producer = 0) const;
-  /// Check a complete declaration against one shared process Host limit.
-  /// This query allocates nothing and changes no live budget reservations.
-  /// \throws CollectionError resource_budget, including incomplete declarations.
-  std::size_t admit(std::size_t limit, std::uint64_t producer = 0) const;
-};
 
 /// Native preparation projection of the resolved debug.timeline policy.
 /// Validation is schema/known-minimum checking, not proof that all providers or
@@ -82,9 +51,6 @@ struct Options {
   /// transfer scratch or other implementation storage. Never full admission.
   /// \throws CollectionError resource_budget on size overflow.
   std::size_t logical_device_minimum() const;
-  /// Validate both participants and reject any differing immutable policy.
-  /// \throws CollectionError resource_budget on invalid or inconsistent policy.
-  void require_same_policy(const Options &peer) const;
   bool operator==(const Options &) const = default;
 };
 

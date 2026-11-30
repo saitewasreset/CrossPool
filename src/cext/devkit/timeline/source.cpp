@@ -31,25 +31,14 @@ std::size_t aligned(std::size_t value, std::size_t alignment) {
   return checked_add(value, (alignment - value % alignment) % alignment);
 }
 
-bool conserved(const SourceCounts &counts) {
-  auto remaining = counts.attempted;
-  for (const auto value : {counts.committed, counts.dropped_full, counts.abandoned, counts.pending}) {
-    if (value > remaining) {
-      return false;
-    }
-    remaining -= value;
-  }
-  return remaining == 0;
-}
-
 SourceLayout source_layout(std::size_t capacity, std::size_t state_bytes, std::size_t state_alignment,
                            std::size_t allocation_alignment) {
   const auto minimum = std::max({alignof(Event), alignof(SlotControl), alignof(SlotPoolState), state_alignment});
   if (allocation_alignment < minimum) {
     throw std::invalid_argument("xpool source allocation alignment is too small");
   }
-  const auto slots = HostSlotPool::layout(capacity, minimum);
-  HostSlotPool::layout(capacity, allocation_alignment);
+  const auto slots = SlotPoolLayout::for_capacity(capacity, minimum);
+  SlotPoolLayout::for_capacity(capacity, allocation_alignment);
   const auto offset = aligned(slots.total_bytes, state_alignment);
   return {.slots = slots,
           .source_state_offset = offset,
@@ -75,7 +64,7 @@ HostEventSource::HostEventSource(BatchSource source, std::span<Event> events, st
   } catch (const std::logic_error &) {
     throw std::invalid_argument("xpool source history violates attempt conservation");
   }
-  if (!conserved(counts)) {
+  if (!detail::attempts_conserved(counts, counts.pending)) {
     throw std::invalid_argument("xpool source history violates attempt conservation");
   }
   if (counts.last_attempted_sequence == std::numeric_limits<std::uint64_t>::max()) {
@@ -202,7 +191,7 @@ SourceCounts HostEventSource::quiescent_counts() const {
                                    .exact_totals = !saturated,
                                    .stopped = (gate & stopped) != 0 || slots.stopped,
                                    .identity_exhausted = (gate & exhausted) != 0 || slots.identity_exhausted};
-  if (!saturated && !conserved(result)) {
+  if (!saturated && !detail::attempts_conserved(result, result.pending)) {
     throw std::logic_error("xpool source totals require quiescent outcome calls");
   }
   return result;

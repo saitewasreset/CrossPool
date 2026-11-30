@@ -1313,21 +1313,11 @@ TEST(TimelineBudgetTest, ChargesCoexistAndReturnOnlyAfterRetirement) {
   EXPECT_EQ(budget->report().used, initial);
 }
 
-TEST(TimelineBudgetTest, IncompleteAndOverflowingRequirementsRejectAdmission) {
-  auto demand = xpool::devkit::timeline::HostRequirements{};
-  EXPECT_THROW(demand.admit(4096), xpool::devkit::timeline::CollectionError);
-  demand = {.events = 0,
-            .control = 0,
-            .transfer = 0,
-            .delivery = 0,
-            .writer = 0,
-            .metadata = 0,
-            .threads = 0,
-            .serialization = 0};
-  EXPECT_EQ(demand.admit(4096), 0);
-  demand.events = static_cast<std::size_t>(-1);
-  demand.transfer = 1;
-  EXPECT_THROW(demand.admit(4096), xpool::devkit::timeline::CollectionError);
+TEST(TimelineBudgetTest, HostArrayRejectsMissingElementSizeAndOverflow) {
+  EXPECT_EQ(timeline::MemoryBudget::array_bytes(0, 0, 256), 0U);
+  EXPECT_THROW(timeline::MemoryBudget::array_bytes(1, 0, 256), timeline::CollectionError);
+  EXPECT_THROW(timeline::MemoryBudget::array_bytes(std::numeric_limits<std::size_t>::max(), 2, 256),
+               timeline::CollectionError);
 }
 
 TEST(TimelineBudgetTest, FrozenPolicyReusesLedgersAndService) {
@@ -1358,15 +1348,15 @@ TEST(TimelineBudgetTest, PoolLayoutPreservesOffsetsAndBudgetErrors) {
     EXPECT_EQ(layout.state_bytes, state);
     EXPECT_EQ(layout.total_bytes, (events + controls + state + 255) / 256 * 256);
   };
-  check(timeline::HostSlotPool::layout(3), 3 * sizeof(timeline::Event), 3 * sizeof(timeline::SlotControl),
+  check(timeline::SlotPoolLayout::for_capacity(3), 3 * sizeof(timeline::Event), 3 * sizeof(timeline::SlotControl),
         sizeof(timeline::SlotPoolState));
   check(timeline::HostBatchPool::layout(3, 5), 15 * sizeof(timeline::Event), 3 * sizeof(timeline::BatchControl),
         sizeof(timeline::BatchPoolState));
-  EXPECT_THROW(timeline::HostSlotPool::layout(3, 12), std::invalid_argument);
+  EXPECT_THROW(timeline::SlotPoolLayout::for_capacity(3, 12), std::invalid_argument);
   EXPECT_THROW(timeline::HostBatchPool::layout(1, timeline::Chunk::maximum_events + 1), std::invalid_argument);
   constexpr auto maximum = std::numeric_limits<std::size_t>::max();
-  EXPECT_THROW(timeline::HostSlotPool::layout(maximum), std::overflow_error);
-  EXPECT_THROW(timeline::HostSlotPool::layout(maximum / sizeof(timeline::Event)), std::overflow_error);
+  EXPECT_THROW(timeline::SlotPoolLayout::for_capacity(maximum), std::overflow_error);
+  EXPECT_THROW(timeline::SlotPoolLayout::for_capacity(maximum / sizeof(timeline::Event)), std::overflow_error);
   EXPECT_THROW(timeline::HostBatchPool::layout(maximum, 2), std::overflow_error);
   const auto budget = timeline::MemoryBudget::create(1 << 20);
   const auto source = timeline::BatchSource{.producer = 1, .clock_domain_id = 1};
