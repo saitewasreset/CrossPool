@@ -48,36 +48,18 @@ std::chrono::steady_clock::time_point ProcessPreparation::begin_retirement(std::
   return *retirement_deadline_;
 }
 
-std::shared_ptr<CollectionService> ProcessPreparation::acquire_service(std::shared_ptr<MemoryBudget> host,
-                                                                       std::shared_ptr<DiskBudget> disk,
-                                                                       std::chrono::milliseconds cadence) {
-  if (auto service = service_.lock(); service && !service->joined()) {
-    if (service->host_budget() != host || service->disk_budget() != disk || service->cadence_ != cadence)
-      throw CollectionError(CollectionErrorCode::ResourceBudget, 0,
-                            "xpool shared service preparation changed its geometry");
-    return service;
-  }
-  auto service = CollectionService::create(std::move(host), std::move(disk), 2, cadence);
-  service_ = service;
-  return service;
-}
-
 std::shared_ptr<CollectionService> ProcessPreparation::collection_service() {
   const auto lock = std::lock_guard{mutex_};
   if (!policy_ || !policy_->enabled())
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, 0,
                           "xpool shared service requires enabled process policy");
-  const auto budgets =
-      acquire(policy_->limits.host_bytes, policy_->limits.disk_bytes, policy_->limits.metadata_reserve_bytes);
-  return acquire_service(budgets.host, budgets.disk, std::chrono::milliseconds{policy_->limits.collection_interval_ms});
-}
-
-void ProcessPreparation::require_limits(std::size_t host_bytes, std::size_t disk_bytes,
-                                        std::size_t metadata_reserve_bytes) const {
-  if (host_ && (host_->report().limit != host_bytes || disk_->report().limit != disk_bytes ||
-                disk_->report().metadata_reserve != metadata_reserve_bytes))
-    throw CollectionError(CollectionErrorCode::ResourceBudget, 0,
-                          "xpool preparation limits differ from the process Host/disk ledgers");
+  if (auto service = service_.lock(); service && !service->joined())
+    return service;
+  const auto budgets = acquire();
+  auto service = CollectionService::create(budgets.host, budgets.disk, 2,
+                                           std::chrono::milliseconds{policy_->limits.collection_interval_ms});
+  service_ = service;
+  return service;
 }
 
 void ProcessPreparation::configure(CollectionPolicy policy) {
@@ -88,7 +70,6 @@ void ProcessPreparation::configure(CollectionPolicy policy) {
   if (policy_ && *policy_ != policy)
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, 0,
                           "xpool observation policy cannot change after bootstrap");
-  require_limits(policy.limits.host_bytes, policy.limits.disk_bytes, policy.limits.metadata_reserve_bytes);
   policy_ = policy;
 }
 
@@ -97,18 +78,18 @@ std::optional<CollectionPolicy> ProcessPreparation::read() const {
   return policy_;
 }
 
-ProcessBudgets ProcessPreparation::acquire(std::size_t host_bytes, std::size_t disk_bytes,
-                                           std::size_t metadata_reserve_bytes) {
-  require_limits(host_bytes, disk_bytes, metadata_reserve_bytes);
+ProcessBudgets ProcessPreparation::acquire() {
   if (!host_) {
-    auto host = MemoryBudget::create(host_bytes);
+    const auto &limits = policy_->limits;
+    auto host = MemoryBudget::create(limits.host_bytes);
     auto resident = host->reserve(MemoryKind::Control, sizeof(*this));
     // ObservationPreparation has at most 128 fixed-width participant and PE
     // entries. Reserve their Python construction/retention capacity before
     // bootstrap exposes any request or receives a Plan. This is conservative
     // admission capacity, not a claim about interpreter RSS or exact occupancy.
     auto python = host->reserve(MemoryKind::Metadata, 3 * 1024 * 1024);
-    auto disk = make_budgeted_shared<DiskBudget>(host, MemoryKind::Control, 0, disk_bytes, metadata_reserve_bytes);
+    auto disk = make_budgeted_shared<DiskBudget>(host, MemoryKind::Control, 0, limits.disk_bytes,
+                                                 limits.metadata_reserve_bytes);
     host_ = std::move(host);
     disk_ = std::move(disk);
     resident_ = std::move(resident);
@@ -126,8 +107,7 @@ ProcessPreparation::prepare_transport(BatchSource source, int device_index, bool
   if (!policy_->transport_identity_required())
     return {};
   if (transport_) {
-    if (transport_->source().run_id != source.run_id || transport_->source().producer != source.producer ||
-        transport_->source().clock_domain_id != source.clock_domain_id || transport_->device_index() != device_index ||
+    if (transport_->source() != source || transport_->device_index() != device_index ||
         transport_owns_allocations_ != owns_allocations)
       throw CollectionError(CollectionErrorCode::MetadataUnavailable, source.producer,
                             "xpool transport observation cannot replace a prepared Device Producer");
@@ -147,7 +127,7 @@ ProcessPreparation::prepare_transport(BatchSource source, int device_index, bool
   if (required > policy_->limits.device_bytes)
     throw CollectionError(CollectionErrorCode::ResourceBudget, source.producer,
                           "xpool aligned observation state, IPC and Resident demand exceeds Device budget");
-  (void)acquire(policy_->limits.host_bytes, policy_->limits.disk_bytes, policy_->limits.metadata_reserve_bytes);
+  (void)acquire();
   if (!device_)
     device_ =
         make_budgeted_shared<MemoryBudget>(host_, MemoryKind::Control, source.producer, policy_->limits.device_bytes);
@@ -165,7 +145,7 @@ std::optional<ProcessBudgets> ProcessPreparation::budgets() {
                           "xpool observation resources require bootstrap policy");
   if (!policy_->enabled())
     return std::nullopt;
-  return acquire(policy_->limits.host_bytes, policy_->limits.disk_bytes, policy_->limits.metadata_reserve_bytes);
+  return acquire();
 }
 
 ProcessBudgets ProcessPreparation::fabric_budgets(std::size_t complete_device_bytes, std::uint64_t producer,
@@ -191,7 +171,7 @@ ProcessBudgets ProcessPreparation::fabric_budgets(std::size_t complete_device_by
   if (required > policy_->limits.device_bytes)
     throw CollectionError(CollectionErrorCode::ResourceBudget, producer,
                           "xpool complete Fabric/IPC observation demand exceeds Device budget");
-  (void)acquire(policy_->limits.host_bytes, policy_->limits.disk_bytes, policy_->limits.metadata_reserve_bytes);
+  (void)acquire();
   if (!device_)
     device_ = make_budgeted_shared<MemoryBudget>(host_, MemoryKind::Control, producer, policy_->limits.device_bytes);
   if (fabric_host_resident_.bytes() == 0 && fabric_device_resident_.bytes() == 0) {

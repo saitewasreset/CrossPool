@@ -1,10 +1,49 @@
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
+#include <xpool/devkit/timeline/digest.hpp>
 #include <xpool/devkit/timeline/metaregistry.hpp>
 
 namespace timeline = xpool::devkit::timeline;
+
+TEST(TimelineMetadataTest, FirstRevisionBindingRequiresCurrentExactBytes) {
+  const auto budget = timeline::MemoryBudget::create(32 << 20);
+  const auto run = timeline::parse_identity_uuid("11111111-1111-4111-8111-111111111111");
+  const auto source = timeline::BatchSource{run, 1, 1};
+  const auto metadata =
+      timeline::MetadataRegistry::create(budget, source, timeline::make_collection_policy({}, {}), {});
+  metadata->add_host(
+      {.process = {.creation_id = timeline::parse_identity_uuid("22222222-2222-4222-8222-222222222222"),
+                   .host_creation_id = timeline::parse_identity_uuid("55555555-5555-4555-8555-555555555555"),
+                   .pid = 101,
+                   .runtime_role = xpool::RuntimeRole::Instance},
+       .host = source});
+  const auto preview = metadata->document(1);
+  ASSERT_FALSE(preview.empty());
+  ASSERT_EQ(preview.back(), std::byte{'\n'});
+  auto changed = std::vector<std::byte>{preview.begin(), preview.end()};
+  changed.push_back(std::byte{'\n'});
+  const auto other = timeline::MetadataCatalog::create(budget, source, 1);
+  other->append(1, changed);
+  EXPECT_THROW(metadata->bind_catalog(other), timeline::CollectionError);
+
+  const auto stale = timeline::MetadataCatalog::create(budget, source, 1);
+  stale->append(1, preview);
+  metadata->add_artifact(1, "routing", timeline::MetadataArtifactStatus::Missing);
+  EXPECT_THROW(metadata->bind_catalog(stale), timeline::CollectionError);
+
+  const auto current = timeline::MetadataCatalog::create(budget, source, 2);
+  const auto bytes = metadata->document(1);
+  const auto first = current->append(1, bytes);
+  ASSERT_NO_THROW(metadata->bind_catalog(current));
+  EXPECT_EQ(first.sha256, timeline::sha256(bytes));
+  metadata->add_artifact(2, "routing", timeline::MetadataArtifactStatus::Missing);
+  const auto next = metadata->ensure_revision();
+  EXPECT_EQ(next.revision, 2U);
+  EXPECT_EQ(next.sha256, timeline::sha256(next.bytes));
+}
 
 TEST(TimelineMetadataTest, EndpointSerializationExcludesInternalArenaSuffixAndRetainsPairingChecks) {
   const auto budget = timeline::MemoryBudget::create(32 << 20);

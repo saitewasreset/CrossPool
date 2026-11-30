@@ -149,9 +149,6 @@ struct FabricRecordingLayout {
   std::size_t ffn_offset;
   /// Complete allocation size, including final allocation alignment.
   std::size_t total_bytes;
-  /// Checked geometry only: no CUDA or allocation.
-  /// \throws CollectionError resource_budget for empty/overflowing geometry.
-  static FabricRecordingLayout for_instances(std::size_t instances, std::uint64_t producer = 0);
   /// Actual participant shape; rejects impossible role/geometry before CUDA.
   static FabricRecordingLayout for_config(FabricRecordingConfig config, std::uint64_t producer = 0);
 };

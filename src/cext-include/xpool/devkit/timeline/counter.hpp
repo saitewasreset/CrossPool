@@ -42,30 +42,6 @@ private:
   alignas(std::atomic_ref<std::uint64_t>::required_alignment) std::uint64_t upper_range_;
 };
 
-/// Cumulative lower-bound evidence after overflow. One serialized owner updates
-/// a counter; readers synchronize with that owner before inspecting its value.
-class SaturatingCounter {
-public:
-  /// Add a nonnegative count; overflow saturates and remains explicitly marked.
-  void add(std::uint64_t count) noexcept {
-    if (count > std::numeric_limits<std::uint64_t>::max() - value_) {
-      value_ = std::numeric_limits<std::uint64_t>::max();
-      exhausted_ = true;
-    } else {
-      value_ += count;
-    }
-  }
-
-  /// Exact cumulative value until overflow, then a preserved lower bound.
-  std::uint64_t value() const noexcept { return value_; }
-  /// Whether any addition exceeded the representable range.
-  bool exhausted() const noexcept { return exhausted_; }
-
-private:
-  std::uint64_t value_ = 0;
-  bool exhausted_ = false;
-};
-
 /// Logical concurrent counter value after all writing calls retire.
 struct CounterSnapshot {
   /// Exact sum until overflow, then UINT64_MAX as lower-bound evidence.

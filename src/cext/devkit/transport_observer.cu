@@ -4,7 +4,6 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
-#include <filesystem>
 #include <memory_resource>
 #include <mutex>
 
@@ -55,7 +54,6 @@ struct RecordingOwner {
   bool borrowed = false;
   bool installed = false;
   bool uncertain = false;
-  std::optional<timeline::CollectionErrorCode> failure;
   std::array<char, 512> diagnostic{};
 };
 std::mutex state_mutex;
@@ -68,7 +66,6 @@ void check(cudaError_t status, RecordingOwner &owner, const char *message) {
   if (status != cudaSuccess) {
     owner.uncertain = true;
     owner.channel->collector().fail_transfer();
-    owner.failure = timeline::CollectionErrorCode::Io;
     if (owner.diagnostic.front() == '\0')
       std::snprintf(owner.diagnostic.data(), owner.diagnostic.size(), "%s: %s", message, cudaGetErrorString(status));
     throw timeline::CollectionError(timeline::CollectionErrorCode::Transfer, owner.metadata->source().producer, message,
@@ -141,18 +138,14 @@ void prepare_endpoint(std::shared_ptr<timeline::MetadataRegistry> metadata,
         invalid(metadata->source().producer, "xpool shared Transport Source changed its Device mapping");
       owner->channel = shared->channel;
       owner->catalog = shared->metadata;
-      const auto run = timeline::format_identity_uuid(metadata->source().run_id);
-      const auto raw = std::filesystem::path{path} / ("timeline." + std::string{run.data(), run.size()});
+      const auto raw = timeline::run_directory(path, metadata->source());
       owner->service->register_directory(metadata->source(), timeline::EvidenceClass::Transport, raw);
       owner->borrowed = true;
       owner->registered = true;
     } else {
       metadata->validate_preparation(device);
       owner->catalog = timeline::MetadataCatalog::create(budgets->host, metadata->source());
-      const auto first = owner->catalog->append(1, metadata->document(1));
-      metadata->bind_catalog(owner->catalog);
-      auto info = timeline::BatchInfo{.metadata_revision = 1};
-      std::copy_n(first.sha256.begin(), info.metadata_sha256_prefix.size(), info.metadata_sha256_prefix.begin());
+      const auto info = metadata->initialize_catalog(owner->catalog);
       owner->channel = timeline::DeviceChannel::prepare(
           budgets->host, budgets->device, metadata->source(), info, device, policy->limits.device_event_slot_capacity,
           batch_capacity, frame_capacity, std::nullopt, policy->limits.endpoint_capacity);
@@ -192,8 +185,7 @@ void prepare_endpoint(std::shared_ptr<timeline::MetadataRegistry> metadata,
   entry = Endpoint{initial, true};
   if (!owner.registered) {
     const auto paths = owner.budgets.host->reserve(timeline::MemoryKind::Metadata, 8 * (path.size() + 256));
-    const auto run = timeline::format_identity_uuid(metadata->source().run_id);
-    const auto raw = std::filesystem::path{path} / ("timeline." + std::string{run.data(), run.size()});
+    const auto raw = timeline::run_directory(path, metadata->source());
     owner.service->add_device(owner.channel, owner.initial_metadata, owner.catalog, raw, policy->limits.chunk_bytes);
     owner.service->register_directory(metadata->source(), timeline::EvidenceClass::Transport, raw);
     owner.registered = true;
@@ -306,12 +298,9 @@ bool finish_retirement() {
                                  std::chrono::milliseconds{owner.policy.limits.shutdown_wait_ms}))
       return false;
   }
-  const auto failure = owner.failure;
   const auto service = owner.service;
   host_state.reset();
   service->rethrow_failure();
-  if (failure)
-    throw timeline::CollectionError(*failure, 0, "xpool Transport retired with collection failure");
   return true;
 }
 } // namespace xpool::devkit::transport_observer

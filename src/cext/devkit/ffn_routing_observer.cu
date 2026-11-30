@@ -387,9 +387,7 @@ std::size_t allocation_bytes(std::size_t element_capacity) {
   if (!observer.enable || element_capacity == 0)
     return 0;
   return xpool::utils::checked::sum(sizeof(Storage),
-                                    element_capacity == 0
-                                        ? std::size_t{0}
-                                        : BufferLayout::create(observer.record_capacity, element_capacity).total_bytes);
+                                    BufferLayout::create(observer.record_capacity, element_capacity).total_bytes);
 }
 
 } // namespace xpool::devkit::ffn_routing_observer

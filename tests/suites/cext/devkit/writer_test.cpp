@@ -39,9 +39,9 @@ TEST(TimelineWriterTest, RoutesMixedBatchesWithSharedIdentitiesAndExactPrefixAcc
     auto info = timeline::BatchInfo{.metadata_revision = 1};
     std::copy_n(metadata.sha256.begin(), info.metadata_sha256_prefix.size(), info.metadata_sha256_prefix.begin());
     const auto channel = timeline::HostChannel::create(host, source, info, 4, 2, 4);
-    auto writer = timeline::RawWriter{source, graph, *host, disk};
+    auto writer = timeline::RawWriter{*catalog, graph, *host, disk};
     writer.register_directory(timeline::EvidenceClass::Graph, graph);
-    writer.publish_pending_metadata(*catalog);
+    writer.publish_pending_metadata();
     // Joining after an earlier publication must replicate the exact metadata.
     writer.register_directory(timeline::EvidenceClass::Routing, routing);
     writer.register_directory(timeline::EvidenceClass::Routing, routing);
@@ -77,9 +77,9 @@ TEST(TimelineWriterTest, RoutesMixedBatchesWithSharedIdentitiesAndExactPrefixAcc
     ASSERT_EQ(channel->collector().batches().publish(reservation.token, 3, info),
               timeline::BatchPublishStatus::Published);
     if (fail_second)
-      EXPECT_THROW(writer.write_one(channel->collector(), catalog.get()), timeline::CollectionError);
+      EXPECT_THROW(writer.write_one(channel->collector()), timeline::CollectionError);
     else
-      EXPECT_TRUE(writer.write_one(channel->collector(), catalog.get()));
+      EXPECT_TRUE(writer.write_one(channel->collector()));
     EXPECT_EQ(read(graph / "metadata.5.1.json"), document);
     EXPECT_EQ(read(routing / "metadata.5.1.json"), document);
     EXPECT_TRUE(std::filesystem::exists(graph / "chunks/5/1.xpool"));

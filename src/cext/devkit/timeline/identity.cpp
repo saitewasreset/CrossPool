@@ -89,10 +89,9 @@ std::shared_ptr<IdentityDirectory> IdentityDirectory::create(std::shared_ptr<Mem
 IdentityDirectory::IdentityDirectory(ConstructionKey, std::shared_ptr<MemoryBudget> host, IdentityUuid run,
                                      std::size_t processes, std::size_t devices, std::size_t generations)
     : host_(std::move(host)), run_(run), resource_(*host_, MemoryKind::Metadata), processes_(&resource_),
-      host_clocks_(&resource_), devices_(&resource_), generations_(&resource_), process_capacity_(processes),
-      device_capacity_(devices), generation_capacity_(generations) {
+      devices_(&resource_), generations_(&resource_), process_capacity_(processes), device_capacity_(devices),
+      generation_capacity_(generations) {
   processes_.reserve(processes);
-  host_clocks_.reserve(processes);
   devices_.reserve(devices);
   generations_.reserve(generations);
 }
@@ -118,12 +117,17 @@ RegisteredProcess IdentityDirectory::assign_process(IdentityUuid host_creation, 
   const auto lock = std::lock_guard{mutex_};
   if (pid == 0 || start_key == 0 || !xpool::is_valid(role) || role == xpool::RuntimeRole::Daemon)
     invalid_identity("xpool process assignment requires actual pid, creation key and role");
-  for (const auto &entry : processes_)
-    if (entry.process.host_creation_id == host_creation && entry.process.pid == pid && entry.start_key == start_key) {
+  auto clock = std::uint64_t{0};
+  for (const auto &entry : processes_) {
+    if (entry.process.host_creation_id != host_creation)
+      continue;
+    clock = entry.host.clock_domain_id;
+    if (entry.process.pid == pid && entry.start_key == start_key) {
       if (entry.process.runtime_role != role)
         invalid_identity("xpool actual process creation cannot change runtime role", entry.host.producer);
       return entry;
     }
+  }
   require_admission();
   if (processes_.size() == process_capacity_)
     throw CollectionError(CollectionErrorCode::ResourceBudget, 0, "xpool process identity capacity exhausted");
@@ -131,16 +135,9 @@ RegisteredProcess IdentityDirectory::assign_process(IdentityUuid host_creation, 
   if (std::ranges::any_of(processes_, [&](const auto &entry) { return entry.process.creation_id == creation; }))
     invalid_identity("xpool fresh process UUID collides with a retained creation identity");
   const auto process = ProcessIdentity{creation, host_creation, pid, role};
-  auto clock = std::uint64_t{0};
-  for (const auto &entry : host_clocks_)
-    if (entry.host_creation_id == process.host_creation_id)
-      clock = entry.id;
-  const auto new_clock = clock == 0;
-  if (new_clock)
+  if (clock == 0)
     clock = next(clocks_);
   const auto result = RegisteredProcess{process, BatchSource{run_, next(producers_), clock}, start_key};
-  if (new_clock)
-    host_clocks_.push_back({clock, process.host_creation_id});
   processes_.push_back(result);
   return result;
 }
@@ -186,11 +183,6 @@ std::uint64_t IdentityDirectory::register_generation(std::string_view fabric_gen
   const auto result = entry.id;
   generations_.push_back(std::move(entry));
   return result;
-}
-
-IdentityDefinitions IdentityDirectory::definitions() const {
-  const auto lock = std::lock_guard{mutex_};
-  return {shared_from_this(), processes_, host_clocks_, devices_, generations_};
 }
 
 void IdentityDirectory::stop() {

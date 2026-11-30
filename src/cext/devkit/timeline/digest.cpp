@@ -62,43 +62,20 @@ void compress(std::array<std::uint32_t, 8> &state, std::span<const std::byte, 64
 } // namespace
 
 std::array<std::byte, 32> sha256(std::span<const std::byte> bytes) {
-  auto digest = Sha256{};
-  digest.update(bytes);
-  return digest.finish();
-}
-
-void Sha256::update(std::span<const std::byte> bytes) {
-  if (bytes.size() > std::numeric_limits<std::uint64_t>::max() / 8 - size_) {
+  if (bytes.size() > std::numeric_limits<std::uint64_t>::max() / 8)
     throw CollectionError(CollectionErrorCode::ResourceBudget, 0, "xpool SHA-256 input length overflows");
+  const auto bits = static_cast<std::uint64_t>(bytes.size()) * 8;
+  auto state = std::array<std::uint32_t, 8>{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  while (bytes.size() >= 64) {
+    compress(state, bytes.first<64>());
+    bytes = bytes.subspan(64);
   }
-  const auto used = static_cast<std::size_t>(size_ % 64);
-  size_ += bytes.size();
-  auto remaining = bytes;
-  if (used != 0) {
-    const auto count = std::min(remaining.size(), tail_.size() - used);
-    std::copy_n(remaining.begin(), count, tail_.begin() + used);
-    remaining = remaining.subspan(count);
-    if (used + count == tail_.size()) {
-      compress(state_, tail_);
-    }
-  }
-  while (remaining.size() >= 64) {
-    compress(state_, remaining.first<64>());
-    remaining = remaining.subspan(64);
-  }
-  if (!remaining.empty()) {
-    std::ranges::copy(remaining, tail_.begin());
-  }
-}
-
-std::array<std::byte, 32> Sha256::finish() const {
-  auto state = state_;
-  const auto used = static_cast<std::size_t>(size_ % 64);
   auto tail = std::array<std::byte, 128>{};
-  std::copy_n(tail_.begin(), used, tail.begin());
+  std::ranges::copy(bytes, tail.begin());
+  const auto used = bytes.size();
   tail[used] = std::byte{0x80};
   const auto tail_bytes = used < 56 ? std::size_t{64} : std::size_t{128};
-  const auto bits = size_ * 8;
   for (auto index = std::size_t{0}; index < 8; ++index) {
     tail[tail_bytes - 1 - index] = static_cast<std::byte>((bits >> (index * 8)) & 0xff);
   }

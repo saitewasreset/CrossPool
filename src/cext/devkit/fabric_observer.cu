@@ -4,7 +4,6 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
-#include <filesystem>
 #include <memory>
 #include <memory_resource>
 #include <mutex>
@@ -112,14 +111,7 @@ void prepare(std::shared_ptr<timeline::MetadataRegistry> metadata, std::uint64_t
   auto routing_elements = std::size_t{0};
   if (!config.atnagent && policy->observers.ffn_routing_observer.enable) {
     const auto rank = static_cast<std::size_t>(pe) - projection.atnagent_count;
-    for (const auto &instance : projection.instances)
-      for (const auto &layer : instance.layers)
-        if (layer.kind == xpool::ffn::LayerKind::Moe && !layer.ffnagent_indices.empty() &&
-            layer.ffnagent_indices.front() == rank)
-          routing_elements =
-              std::max(routing_elements, xpool::utils::checked::prod(std::max(instance.decode_payload_row_capacity,
-                                                                              instance.prefill_payload_row_capacity),
-                                                                     layer.effective_topk));
+    routing_elements = xpool::devkit::ffn_routing_observer::element_capacity(projection, rank);
   }
   const auto routing_bytes = xpool::devkit::ffn_routing_observer::allocation_bytes(routing_elements);
   auto budgets = preparation.fabric_budgets(
@@ -131,13 +123,9 @@ void prepare(std::shared_ptr<timeline::MetadataRegistry> metadata, std::uint64_t
   // Temporary path/string construction overlaps every cold owner. All retained
   // paths/topologies are copied into the existing budgeted Native owners.
   const auto path_peak = budgets.host->reserve(timeline::MemoryKind::Metadata, 8 * (outdir.size() + 256));
-  const auto run = timeline::format_identity_uuid(metadata->source().run_id);
-  const auto raw_path = std::filesystem::path{outdir} / ("timeline." + std::string{run.data(), run.size()});
+  const auto raw_path = timeline::run_directory(outdir, metadata->source());
   owner->catalog = timeline::MetadataCatalog::create(budgets.host, metadata->source());
-  const auto first = owner->catalog->append(1, metadata->document(1));
-  metadata->bind_catalog(owner->catalog);
-  auto info = timeline::BatchInfo{.metadata_revision = 1};
-  std::copy_n(first.sha256.begin(), info.metadata_sha256_prefix.size(), info.metadata_sha256_prefix.begin());
+  const auto info = metadata->initialize_catalog(owner->catalog);
   owner->channel = timeline::DeviceChannel::prepare(
       budgets.host, budgets.device, metadata->source(), info, device, policy->limits.device_event_slot_capacity,
       batch_capacity, frame_capacity, config,

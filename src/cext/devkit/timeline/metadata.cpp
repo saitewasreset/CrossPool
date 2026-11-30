@@ -110,8 +110,7 @@ MetadataResolver MetadataCatalog::resolver() noexcept {
 
 void MetadataCatalog::require_registration(BatchSource source, const BatchInfo &initial) const {
   const auto first = at(0);
-  if (source.producer != source_.producer || source.run_id != source_.run_id ||
-      source.clock_domain_id != source_.clock_domain_id || !first || initial.metadata_revision != first->revision ||
+  if (source != source_ || !first || initial.metadata_revision != first->revision ||
       !std::equal(initial.metadata_sha256_prefix.begin(), initial.metadata_sha256_prefix.end(), first->sha256.begin()))
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source.producer,
                           "xpool channel registration disagrees with its immutable metadata catalog");

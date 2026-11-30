@@ -38,36 +38,6 @@ public:
   DiskBudget(const DiskBudget &) = delete;
   DiskBudget &operator=(const DiskBudget &) = delete;
 
-  class Reservation;
-
-  /// Exclusive accounting token for a surviving artifact. Destruction keeps
-  /// its disk charge: losing an owner never proves the file was removed. Only
-  /// a proven atomic replacement may retire the superseded file's bytes.
-  class Extent {
-  public:
-    /// No previously published file.
-    Extent() = default;
-    Extent(const Extent &) = delete;
-    Extent &operator=(const Extent &) = delete;
-    /// Transfer accounting authority; bytes remain charged throughout.
-    Extent(Extent &&other) noexcept;
-    /// Transfer authority; any abandoned old charge remains conservative.
-    Extent &operator=(Extent &&other) noexcept;
-    /// Known charged bytes of this file.
-    std::uint64_t bytes() const noexcept { return bytes_; }
-    /// After successful atomic rename over this exact owned file, replace its
-    /// token and retire only the superseded extent. New bytes were separately
-    /// admitted while old bytes still existed. Returns false without reducing
-    /// either ledger on a mismatched/empty replacement token.
-    bool replaced_by(Extent &&replacement) noexcept;
-
-  private:
-    friend class Reservation;
-    Extent(DiskBudget &budget, std::uint64_t bytes) : budget_(&budget), bytes_(bytes) {}
-    DiskBudget *budget_ = nullptr;
-    std::uint64_t bytes_ = 0;
-  };
-
   /// One move-only pre-creation admission. The ledger outlives it. On failure,
   /// retain() records the actual surviving temporary extent before destruction.
   class Reservation {
@@ -85,10 +55,6 @@ public:
     /// Finalize actual extents once; retained bytes may not exceed admission.
     /// \throws CollectionError with resource_budget for an invalid extent.
     void retain(std::uint64_t bytes);
-    /// Finalize a surviving extent and return exclusive replacement authority.
-    /// Failure temporaries can use retain() when they will never be replaced.
-    /// \throws CollectionError for an extent beyond this admission.
-    Extent retain_extent(std::uint64_t bytes);
 
   private:
     friend class DiskBudget;
@@ -102,9 +68,6 @@ public:
   /// \throws CollectionError with resource_budget; callers set disk_quota using
   /// this typed category, independently of I/O errors.
   Reservation reserve(std::uint64_t bytes, DiskKind kind, std::uint64_t producer = 0);
-  /// Register preexisting extents once before any new files use this ledger.
-  /// \throws CollectionError with resource_budget if the total exceeds quota.
-  void charge_existing(std::uint64_t bytes);
   /// Consistent report while independent Writers admit files concurrently.
   DiskReport report() const;
 

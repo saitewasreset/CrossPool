@@ -81,15 +81,11 @@ DeviceTransfer::DeviceTransfer(BufferView source, Collector &collector, Transfer
   if (fabric.state &&
       (fabric.buffer.events != source.events || fabric.buffer.slots != source.slots ||
        fabric.buffer.pool_state != source.pool_state || fabric.buffer.source_state != source.source_state ||
-       fabric.buffer.capacity != source.capacity || fabric.buffer.source.run_id != source.source.run_id ||
-       fabric.buffer.source.producer != source.source.producer ||
-       fabric.buffer.source.clock_domain_id != source.source.clock_domain_id))
+       fabric.buffer.capacity != source.capacity || fabric.buffer.source != source.source))
     throw CollectionError(CollectionErrorCode::Allocation, source.source.producer,
                           "xpool Fabric progress must belong to the transferred Source");
   if (!source.events || !source.slots || !source.pool_state || !source.source_state || source.capacity == 0 ||
-      source.source.producer != collector.source().producer ||
-      source.source.clock_domain_id != collector.source().clock_domain_id ||
-      source.source.run_id != collector.source().run_id || !device_ || !host_ || !stream_ || !copied_ || !reclaimed_ ||
+      source.source != collector.source() || !device_ || !host_ || !stream_ || !copied_ || !reclaimed_ ||
       copied_ == reclaimed_ || layout.event_offset != expected.event_offset ||
       layout.host_bytes != expected.host_bytes || layout.token_offset != expected.token_offset ||
       layout.device_bytes != expected.device_bytes || layout.capacity > collector.batches().events_per_batch()) {

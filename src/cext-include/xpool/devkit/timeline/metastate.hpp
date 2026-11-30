@@ -120,7 +120,6 @@ struct MetadataState {
   std::byte *document = nullptr;
   std::size_t document_size = 0;
   std::uint64_t rendered_revision = 0;
-  std::array<std::byte, 32> rendered_hash{};
   std::mutex mutex;
 };
 
