@@ -23,6 +23,10 @@ struct BatchSource {
   std::uint64_t producer = 0;
   /// Registered clock domain repeated on every Event.
   std::uint64_t clock_domain_id = 0;
+  /// Compare scalar identities before the Run UUID when scanning Producers.
+  bool operator==(const BatchSource &other) const noexcept {
+    return producer == other.producer && clock_domain_id == other.clock_domain_id && run_id == other.run_id;
+  }
 };
 
 /// Borrowed source ledger. Initialize exclusively before construction; retained

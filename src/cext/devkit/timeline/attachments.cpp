@@ -1,6 +1,5 @@
 #include <xpool/devkit/timeline/attachments.hpp>
 
-#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <exception>
@@ -10,7 +9,6 @@
 #include <c10/util/Logging.h>
 
 #include <xpool/devkit/timeline/digest.hpp>
-#include <xpool/devkit/timeline/identity.hpp>
 #include <xpool/devkit/timeline/json.hpp>
 #include <xpool/devkit/timeline/preparation.hpp>
 #include <xpool/utils/checked.hpp>
@@ -42,21 +40,6 @@ std::mutex owner_mutex;
 std::shared_ptr<AttachmentOwner> owner;
 RoutingEncoder routing_encoder = nullptr;
 
-std::string run_text(BatchSource source) {
-  const auto text = format_identity_uuid(source.run_id);
-  return {text.data(), text.size()};
-}
-std::filesystem::path root(std::string_view outdir, BatchSource source) {
-  return std::filesystem::path{outdir} / ("timeline." + run_text(source));
-}
-BatchInfo register_catalog(const std::shared_ptr<MetadataRegistry> &metadata,
-                           const std::shared_ptr<MetadataCatalog> &catalog) {
-  const auto first = catalog->append(1, metadata->document(1));
-  metadata->bind_catalog(catalog);
-  auto info = BatchInfo{.metadata_revision = 1};
-  std::copy_n(first.sha256.begin(), info.metadata_sha256_prefix.size(), info.metadata_sha256_prefix.begin());
-  return info;
-}
 void append_json(void *context, std::string_view text) { static_cast<std::string *>(context)->append(text); }
 class GraphJob final : public ArtifactJob {
 public:
@@ -68,34 +51,22 @@ public:
   void write(RawWriter &writer) override {
     auto bytes = std::string{};
     detail::JsonOutput out{{&bytes, append_json}};
-    out.text("{\"contract_version\":7,\"run_id\":");
-    out.quoted(run_text(source()));
-    out.text(",\"producer_id\":");
-    out.number(source().producer);
-    out.text(",\"graph_owner\":");
-    out.number(source().producer);
-    out.text(",\"template_sequence\":");
-    out.number(sequence_);
-    out.text(",\"kind\":");
-    out.quoted(lane_ ? "lane_service" : "primary");
-    out.text(",\"index\":");
-    out.number(index_);
+    out.begin_source_document(source());
+    out.field("graph_owner", source().producer);
+    out.field("template_sequence", sequence_);
+    out.field("kind", lane_ ? "lane_service" : "primary");
+    out.field("index", index_);
     out.text(",\"node_counts\":{");
-    auto first = true;
-    for (const auto &[kind, count] : structure_.node_counts) {
-      if (!first)
-        out.text(",");
-      first = false;
+    out.items(structure_.node_counts, [&](const auto &node) {
+      const auto &[kind, count] = node;
       out.quoted(std::to_string(static_cast<int>(kind)));
       out.text(":");
       out.number(count);
-    }
-    out.text("},\"binding_site_count\":");
-    out.number(structure_.binding_site_count);
-    out.text(",\"compute_branch_count\":");
-    out.number(structure_.compute_branch_count);
-    out.text(",\"delivery_branch_count\":");
-    out.number(structure_.delivery_branch_count);
+    });
+    out.text("}");
+    out.field("binding_site_count", structure_.binding_site_count);
+    out.field("compute_branch_count", structure_.compute_branch_count);
+    out.field("delivery_branch_count", structure_.delivery_branch_count);
     out.text("}\n");
     out.finish();
     const auto path = "graph/" + std::to_string(source().producer) + "." + std::to_string(sequence_) + ".json";
@@ -137,11 +108,12 @@ public:
     } catch (...) {
       failure = std::current_exception();
     }
+    const auto published_path = published ? std::optional<std::string_view>{path} : std::nullopt;
+    const auto published_hash = published ? std::optional{hash} : std::nullopt;
     try {
       owner_->device->add_artifact(
           1, "routing", published ? MetadataArtifactStatus::Published : MetadataArtifactStatus::PublishFailed,
-          published ? std::optional<std::string_view>{path} : std::nullopt,
-          published ? std::optional{hash} : std::nullopt);
+          published_path, published_hash);
       owner_->device->ensure_revision();
       writer.publish_pending_metadata(*owner_->device_catalog);
     } catch (const std::exception &secondary) {
@@ -156,59 +128,32 @@ public:
     // payload retains its explicit outcome; an unpublished index stays unknown.
     auto index = std::string{};
     detail::JsonOutput out{{&index, append_json}};
-    out.text("{\"contract_version\":7,\"run_id\":");
-    out.quoted(run_text(source()));
-    out.text(",\"producer_id\":");
-    out.number(source().producer);
+    out.begin_source_document(source());
     out.text(",\"complete\":true,\"attachments\":[");
-    auto first = true;
     for (std::size_t i = 0; i < records_.size(); ++i) {
       const auto &record = records_[i];
-      if (!first)
+      if (i != 0)
         out.text(",");
-      first = false;
-      out.text("{\"owner\":");
-      out.number(source().producer);
-      out.text(",\"sequence\":");
-      out.number(record.sequence);
-      out.text(published ? ",\"status\":\"published\",\"path\":" : ",\"status\":\"publish_failed\",\"path\":");
-      if (published)
-        out.quoted(path);
-      else
-        out.text("null");
-      out.text(",\"sha256\":");
-      if (published)
-        out.text("\"");
-      constexpr char digits[] = "0123456789abcdef";
-      if (published)
-        for (auto byte : hash) {
-          const auto v = std::to_integer<unsigned>(byte);
-          out.text(std::string{digits[v >> 4], digits[v & 15]});
-        }
-      out.text(published ? "\",\"tensor_keys\":[" : "null,\"tensor_keys\":[");
+      out.first_field("owner", source().producer);
+      out.field("sequence", record.sequence);
+      out.field("status", published ? "published" : "publish_failed");
+      out.field("path", published_path);
+      out.field("sha256", published_hash);
+      out.text(",\"tensor_keys\":[");
       out.quoted("records." + std::to_string(i) + ".topk_ids");
       out.text(",");
       out.quoted("records." + std::to_string(i) + ".topk_weights");
-      out.text("],\"generation\":");
-      out.number(record.generation);
-      out.text(",\"instance_index\":");
-      out.number(record.instance_index);
-      out.text(",\"invocation_sequence\":");
-      out.number(record.invocation_sequence);
-      out.text(",\"lane_index\":");
-      out.number(record.lane_index);
-      out.text(",\"lease_sequence\":");
-      out.number(record.lease_sequence);
-      out.text(",\"layer_ordinal\":");
-      out.number(record.layer_ordinal);
-      out.text(",\"publisher\":");
-      out.number(source().producer);
-      out.text(",\"pe\":");
-      out.number(record.pe);
-      out.text(",\"clock_domain_id\":");
-      out.number(record.clock_domain_id);
-      out.text(",\"raw_publication_time_ns\":");
-      out.number(record.raw_publication_time_ns);
+      out.text("]");
+      out.field("generation", record.generation);
+      out.field("instance_index", record.instance_index);
+      out.field("invocation_sequence", record.invocation_sequence);
+      out.field("lane_index", record.lane_index);
+      out.field("lease_sequence", record.lease_sequence);
+      out.field("layer_ordinal", record.layer_ordinal);
+      out.field("publisher", source().producer);
+      out.field("pe", record.pe);
+      out.field("clock_domain_id", record.clock_domain_id);
+      out.field("raw_publication_time_ns", record.raw_publication_time_ns);
       out.text(",\"shape\":[");
       out.number(record.topk_ids.size(0));
       out.text(",");
@@ -274,13 +219,13 @@ void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr
   }
   if (graph_enabled || metadata_only) {
     current->host_catalog = MetadataCatalog::create(budgets->host, host->source());
-    const auto info = register_catalog(host, current->host_catalog);
+    const auto info = host->initialize_catalog(current->host_catalog);
     current->host_channel = HostChannel::create(budgets->host, host->source(), info, 256, 4, 256);
     current->service->add_host(current->host_channel, current->host_catalog,
-                               root(metadata_only ? routing_outdir : graph_outdir, host->source()),
+                               run_directory(metadata_only ? routing_outdir : graph_outdir, host->source()),
                                policy->limits.chunk_bytes);
     current->service->register_directory(host->source(), metadata_only ? EvidenceClass::Routing : EvidenceClass::Graph,
-                                         root(metadata_only ? routing_outdir : graph_outdir, host->source()));
+                                         run_directory(metadata_only ? routing_outdir : graph_outdir, host->source()));
   }
   if (routing_enabled) {
     if (routing_demand.device_bytes == 0 || routing_demand.host_bytes == 0)
@@ -309,18 +254,18 @@ void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr
       current->routing_charge =
           device_budget->reserve(MemoryKind::Events, routing_demand.device_bytes, device->source().producer);
       current->device_catalog = MetadataCatalog::create(budgets->host, device->source());
-      const auto info = register_catalog(device, current->device_catalog);
+      const auto info = device->initialize_catalog(current->device_catalog);
       current->budgets.device = device_budget;
       current->device_channel = DeviceChannel::prepare(budgets->host, device_budget, device->source(), info, ordinal,
                                                        policy->limits.device_event_slot_capacity, 4, 256);
       current->service->add_device(current->device_channel, info, current->device_catalog,
-                                   root(routing_outdir, device->source()), policy->limits.chunk_bytes);
+                                   run_directory(routing_outdir, device->source()), policy->limits.chunk_bytes);
       current->device_channel->activate();
     }
   }
   if (routing_enabled)
     current->service->register_directory(device->source(), EvidenceClass::Routing,
-                                         root(routing_outdir, device->source()));
+                                         run_directory(routing_outdir, device->source()));
   owner = std::move(current);
   if (!owner->borrowed)
     owner->service->start();

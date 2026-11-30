@@ -12,10 +12,6 @@
 namespace xpool::devkit::timeline {
 namespace {
 std::atomic<CollectionService *> active{nullptr};
-bool same_source(const BatchSource &left, const BatchSource &right) {
-  return left.producer == right.producer && left.clock_domain_id == right.clock_domain_id &&
-         left.run_id == right.run_id;
-}
 [[noreturn]] void worker_error(int cause) {
   throw CollectionError(CollectionErrorCode::Allocation, 0, "xpool worker setup failed", std::nullopt,
                         std::strerror(cause));
@@ -148,12 +144,11 @@ std::optional<CollectionService::DeviceSource> CollectionService::device_source(
   require_registration();
   for (const auto &entry : std::span{entries_}.first(source_count_.load(std::memory_order_acquire))) {
     const auto &registered = entry.collector().source();
-    if (registered.run_id != source.run_id ||
-        (registered.producer == source.producer && (!same_source(registered, source) || !entry.device)))
+    if (registered == source && entry.device)
+      return DeviceSource{entry.device, entry.metadata};
+    if (registered.run_id != source.run_id || registered.producer == source.producer)
       throw CollectionError(CollectionErrorCode::MetadataUnavailable, source.producer,
                             "xpool shared Device Source identity conflicts with registration");
-    if (registered.producer == source.producer)
-      return DeviceSource{entry.device, entry.metadata};
   }
   return std::nullopt;
 }
@@ -163,7 +158,7 @@ void CollectionService::register_directory(BatchSource source, EvidenceClass kin
   const auto lock = std::lock_guard{lifecycle_};
   require_registration();
   for (const auto &entry : std::span{entries_}.first(source_count_.load(std::memory_order_acquire))) {
-    if (same_source(entry.collector().source(), source)) {
+    if (entry.collector().source() == source) {
       entry.writer->register_directory(kind, outdir);
       return;
     }
@@ -179,7 +174,7 @@ void CollectionService::submit_artifact(std::shared_ptr<ArtifactJob> job) {
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, 0, "attachment requires payload owner");
   auto registered = false;
   for (const auto &entry : std::span{entries_}.first(source_count_.load(std::memory_order_acquire)))
-    registered = registered || same_source(entry.collector().source(), job->source());
+    registered = registered || entry.collector().source() == job->source();
   if (!registered)
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, job->source().producer,
                           "attachment source is unregistered");
@@ -386,7 +381,7 @@ void CollectionService::write() {
     }
     if (job) {
       for (auto &entry : std::span{entries_}.first(source_count_.load(std::memory_order_acquire))) {
-        if (!same_source(entry.collector().source(), job->source()))
+        if (entry.collector().source() != job->source())
           continue;
         try {
           job->write(*entry.writer);

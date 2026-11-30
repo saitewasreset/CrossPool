@@ -21,6 +21,9 @@
 
 namespace xpool::devkit::timeline {
 
+/// Per-Run publication root beneath an observer's configured output directory.
+std::filesystem::path run_directory(std::string_view outdir, const BatchSource &source);
+
 /// Collection directory selected by the actual Event or attachment class.
 enum class EvidenceClass : std::size_t {
   Transport, ///< Transport protocol boundaries and anomalies.

@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
-#include <limits>
 #include <stdexcept>
+
+#include <xpool/devkit/timeline/poollayout.hpp>
 
 namespace xpool::devkit::timeline {
 
@@ -36,24 +36,6 @@ bool published(std::uint64_t value, std::uint64_t generation) {
   return (value >> 4) == generation &&
          (phase == Phase::Publishing || phase == Phase::Ready || phase == Phase::Reading ||
           phase == Phase::Accounting || phase == Phase::Finalized);
-}
-
-std::size_t checked_add(std::size_t first, std::size_t second) {
-  if (second > std::numeric_limits<std::size_t>::max() - first) {
-    throw std::overflow_error("xpool batch layout addition overflows");
-  }
-  return first + second;
-}
-
-std::size_t checked_product(std::size_t first, std::size_t second) {
-  if (second != 0 && first > std::numeric_limits<std::size_t>::max() / second) {
-    throw std::overflow_error("xpool batch layout multiplication overflows");
-  }
-  return first * second;
-}
-
-std::size_t aligned(std::size_t value, std::size_t alignment) {
-  return checked_add(value, (alignment - value % alignment) % alignment);
 }
 
 bool overlaps(const void *first, std::size_t first_bytes, const void *second, std::size_t second_bytes) {
@@ -93,11 +75,11 @@ HostBatchPool::HostBatchPool(BatchSource source, std::size_t events_per_batch, s
     : source_(source), events_per_batch_(events_per_batch), events_(events), batches_(batches), state_(state) {
   validate_dimensions(batches.size(), events_per_batch);
   if (source.producer == 0 || source.clock_domain_id == 0 ||
-      events.size() != checked_product(batches.size(), events_per_batch)) {
+      events.size() != detail::pool_product(batches.size(), events_per_batch)) {
     throw std::invalid_argument("xpool batch pool requires a registered source and exact payload geometry");
   }
-  const auto event_bytes = checked_product(events.size(), sizeof(Event));
-  const auto control_bytes = checked_product(batches.size(), sizeof(BatchControl));
+  const auto event_bytes = detail::pool_product(events.size(), sizeof(Event));
+  const auto control_bytes = detail::pool_product(batches.size(), sizeof(BatchControl));
   if (overlaps(events.data(), event_bytes, batches.data(), control_bytes) ||
       overlaps(events.data(), event_bytes, &state, sizeof(state)) ||
       overlaps(batches.data(), control_bytes, &state, sizeof(state))) {
@@ -311,20 +293,8 @@ BatchCounts HostBatchPool::quiescent_counts() const {
 BatchPoolLayout HostBatchPool::layout(std::size_t batch_count, std::size_t events_per_batch,
                                       std::size_t allocation_alignment) {
   validate_dimensions(batch_count, events_per_batch);
-  const auto minimum_alignment = std::max({alignof(Event), alignof(BatchControl), alignof(BatchPoolState)});
-  if (!std::has_single_bit(allocation_alignment) || allocation_alignment < minimum_alignment) {
-    throw std::invalid_argument("xpool batch pool allocation alignment is invalid");
-  }
-  const auto event_bytes = checked_product(checked_product(batch_count, events_per_batch), sizeof(Event));
-  const auto control_offset = aligned(event_bytes, alignof(BatchControl));
-  const auto control_bytes = checked_product(batch_count, sizeof(BatchControl));
-  const auto state_offset = aligned(checked_add(control_offset, control_bytes), alignof(BatchPoolState));
-  return {.event_bytes = event_bytes,
-          .control_offset = control_offset,
-          .control_bytes = control_bytes,
-          .state_offset = state_offset,
-          .state_bytes = sizeof(BatchPoolState),
-          .total_bytes = aligned(checked_add(state_offset, sizeof(BatchPoolState)), allocation_alignment)};
+  return detail::pool_layout<BatchPoolLayout, BatchControl, BatchPoolState>(batch_count, events_per_batch,
+                                                                            allocation_alignment);
 }
 
 } // namespace xpool::devkit::timeline

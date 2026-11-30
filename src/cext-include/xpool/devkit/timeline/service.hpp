@@ -115,7 +115,6 @@ public:
                     std::size_t sources, std::chrono::milliseconds cadence);
 
 private:
-  friend class ProcessPreparation;
   struct Stack {
     explicit Stack(MemoryBudget &budget);
     ~Stack();

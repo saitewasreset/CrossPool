@@ -15,6 +15,8 @@
 #include <unistd.h>
 
 #include <xpool/devkit/timeline/digest.hpp>
+#include <xpool/devkit/timeline/identity.hpp>
+#include <xpool/devkit/timeline/json.hpp>
 
 namespace xpool::devkit::timeline {
 
@@ -25,43 +27,12 @@ namespace {
                         std::strerror(cause));
 }
 
-bool same_source(const BatchSource &left, const BatchSource &right) {
-  return left.producer == right.producer && left.clock_domain_id == right.clock_domain_id &&
-         left.run_id == right.run_id;
-}
-
-// Fixed C0 field count and integer widths fit this stack-owned formatter. The
-// process worker accounts its complete stack separately from Writer scratch.
-class QualityJson {
-public:
-  void text(std::string_view value) {
-    if (value.size() > storage_.size() - used_) {
-      throw CollectionError(CollectionErrorCode::ResourceBudget, 0, "xpool quality formatting capacity exceeded");
-    }
-    std::ranges::copy(value, storage_.begin() + static_cast<std::ptrdiff_t>(used_));
-    used_ += value.size();
-  }
-  void number(std::uint64_t value) {
-    const auto result = std::to_chars(storage_.data() + used_, storage_.data() + storage_.size(), value);
-    if (result.ec != std::errc{}) {
-      throw CollectionError(CollectionErrorCode::ResourceBudget, 0, "xpool quality integer formatting failed");
-    }
-    used_ = static_cast<std::size_t>(result.ptr - storage_.data());
-  }
-  void field(std::string_view name, std::uint64_t value) {
-    text("\"");
-    text(name);
-    text("\":");
-    number(value);
-  }
-  std::span<const std::byte> bytes() const { return std::as_bytes(std::span{storage_}.first(used_)); }
-
-private:
-  std::array<char, 4096> storage_{};
-  std::size_t used_ = 0;
-};
-
 } // namespace
+
+std::filesystem::path run_directory(std::string_view outdir, const BatchSource &source) {
+  const auto run = format_identity_uuid(source.run_id);
+  return std::filesystem::path{outdir} / ("timeline." + std::string{run.data(), run.size()});
+}
 
 RawWriter::RawWriter(BatchSource source, std::filesystem::path outdir, MemoryBudget &host, DiskBudget &disk,
                      std::size_t chunk_bytes, std::size_t metadata_capacity)
@@ -217,7 +188,7 @@ void RawWriter::publish_metadata_directories(const MetadataPublication &publicat
 void RawWriter::publish(BatchView batch) {
   const auto lock = std::lock_guard{directory_mutex_};
   const auto metadata = std::ranges::find(metadata_, batch.info.metadata_revision, &MetadataPublication::revision);
-  if (!same_source(batch.source, source_) || metadata == metadata_.end() ||
+  if (batch.source != source_ || metadata == metadata_.end() ||
       !std::equal(batch.info.metadata_sha256_prefix.begin(), batch.info.metadata_sha256_prefix.end(),
                   metadata->sha256.begin())) {
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
@@ -250,7 +221,7 @@ void RawWriter::publish_pending_metadata(const MetadataCatalog &catalog) {
 }
 
 void RawWriter::ensure_metadata(std::uint64_t revision, const MetadataCatalog &catalog) {
-  if (!same_source(source_, catalog.source()))
+  if (source_ != catalog.source())
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
                           "xpool writer metadata catalog belongs to another source");
   for (auto index = std::size_t{0}; index < catalog.size(); ++index) {
@@ -274,7 +245,7 @@ void RawWriter::ensure_metadata(std::uint64_t revision, const MetadataCatalog &c
 
 bool RawWriter::write_one(Collector &collector, const MetadataCatalog *catalog) {
   const auto lock = std::lock_guard{directory_mutex_};
-  if (!same_source(collector.source(), source_)) {
+  if (collector.source() != source_) {
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
                           "xpool Writer and Collector registrations differ");
   }
@@ -337,84 +308,47 @@ void RawWriter::publish_quality(const QualitySnapshot &snapshot) {
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
                           "xpool quality publication needs matching increasing identities");
   }
-  auto output = QualityJson{};
-  output.text("{");
-  output.field("contract_version", snapshot.contract_version);
-  output.text(",\"run_id\":\"");
-  constexpr auto hex = std::string_view{"0123456789abcdef"};
-  for (auto index = std::size_t{0}; index < source_.run_id.size(); ++index) {
-    if (index == 4 || index == 6 || index == 8 || index == 10) {
-      output.text("-");
-    }
-    const auto byte = std::to_integer<unsigned>(source_.run_id[index]);
-    output.text(hex.substr(byte >> 4, 1));
-    output.text(hex.substr(byte & 15, 1));
-  }
-  output.text("\",");
-  output.field("producer_id", snapshot.producer_id);
-  output.text(",");
+  detail::JsonOutput output;
+  output.begin_source_document(source_);
   output.field("revision", snapshot.revision);
-  output.text(",");
   output.field("host_time_ns", snapshot.host_time_ns);
   constexpr auto collection_names = std::array{"active", "stopped", "closed"};
   constexpr auto export_names = std::array{"active", "failed", "closed"};
   constexpr auto stop_names =
       std::array{"disk_quota", "io_error", "metadata_unavailable", "identity_exhausted", "shutdown_deadline"};
   constexpr auto tail_names = std::array{"complete", "pending", "unknown"};
-  output.text(",\"collection_state\":\"");
-  output.text(collection_names.at(static_cast<std::size_t>(snapshot.collection_state)));
-  output.text("\",\"export_state\":\"");
-  output.text(export_names.at(static_cast<std::size_t>(snapshot.export_state)));
-  output.text("\",\"stop_reason\":");
-  if (snapshot.stop_reason) {
-    output.text("\"");
-    output.text(stop_names.at(static_cast<std::size_t>(*snapshot.stop_reason)));
-    output.text("\"");
-  } else {
-    output.text("null");
-  }
-  output.text(",");
+  output.field("collection_state", collection_names.at(static_cast<std::size_t>(snapshot.collection_state)));
+  output.field("export_state", export_names.at(static_cast<std::size_t>(snapshot.export_state)));
+  const auto reason =
+      snapshot.stop_reason
+          ? std::optional<std::string_view>{stop_names.at(static_cast<std::size_t>(*snapshot.stop_reason))}
+          : std::nullopt;
+  output.field("stop_reason", reason);
   output.field("last_attempted_sequence", snapshot.last_attempted_sequence);
-  output.text(",\"counters\":{");
-  constexpr auto fields =
-      std::array{std::pair{"attempted", &QualityCounters::attempted},
-                 std::pair{"committed", &QualityCounters::committed},
-                 std::pair{"dropped_full", &QualityCounters::dropped_full},
-                 std::pair{"abandoned", &QualityCounters::abandoned},
-                 std::pair{"stale_token", &QualityCounters::stale_token},
-                 std::pair{"duplicate_commit", &QualityCounters::duplicate_commit},
-                 std::pair{"copied", &QualityCounters::copied},
-                 std::pair{"exported", &QualityCounters::exported},
-                 std::pair{"post_commit_lost", &QualityCounters::post_commit_lost},
-                 std::pair{"attachment_attempted", &QualityCounters::attachment_attempted},
-                 std::pair{"attachment_capacity_exhausted", &QualityCounters::attachment_capacity_exhausted},
-                 std::pair{"attachment_payload_oversize", &QualityCounters::attachment_payload_oversize},
-                 std::pair{"attachment_not_collected", &QualityCounters::attachment_not_collected},
-                 std::pair{"attachment_publish_failed", &QualityCounters::attachment_publish_failed},
-                 std::pair{"sample_attempted", &QualityCounters::sample_attempted},
-                 std::pair{"sample_failed", &QualityCounters::sample_failed},
-                 std::pair{"sample_skipped_busy", &QualityCounters::sample_skipped_busy},
-                 std::pair{"context_unavailable", &QualityCounters::context_unavailable}};
-  auto first = true;
-  for (const auto &[name, member] : fields) {
-    if (!first) {
-      output.text(",");
-    }
-    first = false;
-    output.field(name, snapshot.counters.*member);
-  }
-  output.text("},\"pending\":");
-  if (snapshot.pending) {
-    output.number(*snapshot.pending);
-  } else {
-    output.text("null");
-  }
-  output.text(",\"tail\":\"");
-  output.text(tail_names.at(static_cast<std::size_t>(snapshot.tail)));
-  output.text("\",\"counter_exhausted\":");
-  output.text(snapshot.counter_exhausted ? "true" : "false");
-  output.text(",\"exact_totals\":");
-  output.text(snapshot.exact_totals ? "true" : "false");
+  output.text(",\"counters\":");
+  output.first_field("attempted", snapshot.counters.attempted);
+  output.field("committed", snapshot.counters.committed);
+  output.field("dropped_full", snapshot.counters.dropped_full);
+  output.field("abandoned", snapshot.counters.abandoned);
+  output.field("stale_token", snapshot.counters.stale_token);
+  output.field("duplicate_commit", snapshot.counters.duplicate_commit);
+  output.field("copied", snapshot.counters.copied);
+  output.field("exported", snapshot.counters.exported);
+  output.field("post_commit_lost", snapshot.counters.post_commit_lost);
+  output.field("attachment_attempted", snapshot.counters.attachment_attempted);
+  output.field("attachment_capacity_exhausted", snapshot.counters.attachment_capacity_exhausted);
+  output.field("attachment_payload_oversize", snapshot.counters.attachment_payload_oversize);
+  output.field("attachment_not_collected", snapshot.counters.attachment_not_collected);
+  output.field("attachment_publish_failed", snapshot.counters.attachment_publish_failed);
+  output.field("sample_attempted", snapshot.counters.sample_attempted);
+  output.field("sample_failed", snapshot.counters.sample_failed);
+  output.field("sample_skipped_busy", snapshot.counters.sample_skipped_busy);
+  output.field("context_unavailable", snapshot.counters.context_unavailable);
+  output.text("}");
+  output.field("pending", snapshot.pending);
+  output.field("tail", tail_names.at(static_cast<std::size_t>(snapshot.tail)));
+  output.field("counter_exhausted", snapshot.counter_exhausted);
+  output.field("exact_totals", snapshot.exact_totals);
   output.text("}\n");
   for (auto directory = std::size_t{0}; directory < directories_.size(); ++directory) {
     begin_path("quality.", directory);
@@ -422,7 +356,7 @@ void RawWriter::publish_quality(const QualitySnapshot &snapshot) {
     final_path_ += '.';
     append_number(snapshot.revision);
     final_path_ += ".json";
-    publish_file(output.bytes(), DiskKind::Metadata);
+    publish_file(output.fixed_bytes(), DiskKind::Metadata);
   }
   quality_revision_ = snapshot.revision;
 }

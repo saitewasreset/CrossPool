@@ -64,8 +64,7 @@ std::size_t Collector::collect_host(HostBuffer &buffer, BatchInfo info, Metadata
     throw CollectionError(CollectionErrorCode::ResourceBudget, source_.producer,
                           "xpool Host collection needs a live source and independent fixed scratch");
   const auto &origin = buffer.source().source();
-  if (origin.producer != source_.producer || origin.clock_domain_id != source_.clock_domain_id ||
-      origin.run_id != source_.run_id || info.metadata_revision == 0)
+  if (origin != source_ || info.metadata_revision == 0)
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer, "xpool Host source mismatch");
   if (stop_requested())
     buffer.stop();

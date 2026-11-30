@@ -77,6 +77,11 @@ an explicit common input root or offline input organization for A3.
 
 ## Validation
 
+Exercise repeated preparation against the frozen process policy. Check slot and
+batch offsets, final alignment, and the typed resource-budget error on sizing
+overflow. First-revision binding must compare the complete rendered document
+and reject a preview invalidated by a later registration.
+
 Native tests cover independent v7 vectors, reserved fields, anomaly evidence,
 budget admission and Transfer uncertainty. Python tests cover configuration and
 runtime wiring. Use xtest, Ruff, ty, clang-format, Doxygen and Native Host

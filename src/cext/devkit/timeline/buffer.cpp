@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
-#include <limits>
 #include <stdexcept>
+
+#include <xpool/devkit/timeline/poollayout.hpp>
 
 namespace xpool::devkit::timeline {
 
@@ -39,25 +39,6 @@ bool committing(std::uint64_t value, std::uint64_t generation) {
                                         phase_of(value) == Phase::Copying);
 }
 
-std::size_t checked_add(std::size_t first, std::size_t second) {
-  if (second > std::numeric_limits<std::size_t>::max() - first) {
-    throw std::overflow_error("xpool slot pool layout addition overflows");
-  }
-  return first + second;
-}
-
-std::size_t checked_product(std::size_t count, std::size_t size) {
-  if (count > std::numeric_limits<std::size_t>::max() / size) {
-    throw std::overflow_error("xpool slot pool layout multiplication overflows");
-  }
-  return count * size;
-}
-
-std::size_t aligned(std::size_t value, std::size_t alignment) {
-  const auto padding = (alignment - value % alignment) % alignment;
-  return checked_add(value, padding);
-}
-
 bool overlaps(const void *first, std::size_t first_bytes, const void *second, std::size_t second_bytes) {
   const auto left = reinterpret_cast<std::uintptr_t>(first);
   const auto right = reinterpret_cast<std::uintptr_t>(second);
@@ -75,8 +56,8 @@ HostSlotPool::HostSlotPool(std::span<Event> events, std::span<SlotControl> slots
   if (events.empty() || events.size() != slots.size()) {
     throw std::invalid_argument("xpool slot pool requires equal nonempty event and control spans");
   }
-  const auto event_bytes = checked_product(events.size(), sizeof(Event));
-  const auto control_bytes = checked_product(slots.size(), sizeof(SlotControl));
+  const auto event_bytes = detail::pool_product(events.size(), sizeof(Event));
+  const auto control_bytes = detail::pool_product(slots.size(), sizeof(SlotControl));
   if (overlaps(events.data(), event_bytes, slots.data(), control_bytes) ||
       overlaps(events.data(), event_bytes, &state, sizeof(state)) ||
       overlaps(slots.data(), control_bytes, &state, sizeof(state))) {
@@ -234,20 +215,9 @@ SlotCounts HostSlotPool::quiescent_counts() const {
 }
 
 SlotPoolLayout HostSlotPool::layout(std::size_t capacity, std::size_t allocation_alignment) {
-  const auto minimum_alignment = std::max({alignof(Event), alignof(SlotControl), alignof(SlotPoolState)});
-  if (capacity == 0 || !std::has_single_bit(allocation_alignment) || allocation_alignment < minimum_alignment) {
-    throw std::invalid_argument("xpool slot pool requires positive capacity and valid allocation alignment");
-  }
-  const auto event_bytes = checked_product(capacity, sizeof(Event));
-  const auto control_offset = aligned(event_bytes, alignof(SlotControl));
-  const auto control_bytes = checked_product(capacity, sizeof(SlotControl));
-  const auto state_offset = aligned(checked_add(control_offset, control_bytes), alignof(SlotPoolState));
-  return {.event_bytes = event_bytes,
-          .control_offset = control_offset,
-          .control_bytes = control_bytes,
-          .state_offset = state_offset,
-          .state_bytes = sizeof(SlotPoolState),
-          .total_bytes = aligned(checked_add(state_offset, sizeof(SlotPoolState)), allocation_alignment)};
+  if (capacity == 0)
+    throw std::invalid_argument("xpool slot pool requires positive capacity");
+  return detail::pool_layout<SlotPoolLayout, SlotControl, SlotPoolState>(capacity, 1, allocation_alignment);
 }
 
 } // namespace xpool::devkit::timeline

@@ -163,10 +163,15 @@ public:
   /// and serializes its cold lifecycle through consumption. Performs no I/O.
   /// \throws CollectionError for incomplete references or document capacity.
   std::span<const std::byte> document(std::uint64_t revision);
+  /// Populate a fresh catalog during serialized Source preparation. On success
+  /// its coverage is bound and the first revision/hash prefix can register the
+  /// channel. Discard the unpublished catalog if initialization fails.
+  /// \throws CollectionError for invalid metadata, catalog, or capacity.
+  BatchInfo initialize_catalog(std::shared_ptr<MetadataCatalog> catalog);
   /// Attach the exact first document already copied into a channel's catalog.
   /// The catalog retains semantic validation state; that state weakly borrows
   /// the catalog, so readers cannot create a lifetime cycle.
-  /// \throws CollectionError for source/hash/revision mismatch or replacement.
+  /// \throws CollectionError for a stale preview, mismatched source, revision or bytes, or replacement.
   void bind_catalog(std::shared_ptr<MetadataCatalog> catalog);
   /// Append the next complete validated revision before allowing new Event
   /// references. This registers bytes, not successful file publication. The

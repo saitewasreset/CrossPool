@@ -2,8 +2,8 @@
 #include <charconv>
 #include <cstdio>
 #include <limits>
+#include <span>
 
-#include <xpool/devkit/timeline/digest.hpp>
 #include <xpool/devkit/timeline/metastate.hpp>
 
 namespace xpool::devkit::timeline {
@@ -29,12 +29,8 @@ bool run_relative_path(std::string_view path) {
   return depth != 0;
 }
 
-bool same_source(const BatchSource &left, const BatchSource &right) {
-  return left.run_id == right.run_id && left.producer == right.producer &&
-         left.clock_domain_id == right.clock_domain_id;
-}
 bool same_process(const RegisteredProcess &left, const RegisteredProcess &right) {
-  return left.process == right.process && same_source(left.host, right.host);
+  return left.process == right.process && left.host == right.host;
 }
 
 } // namespace
@@ -138,7 +134,7 @@ void detail::MetadataState::add_host(RegisteredProcess process) {
       process.host.producer == 0 || process.host.clock_domain_id == 0)
     invalid("xpool metadata Host Producer has unsupported process role or invalid registered facts");
   if (const auto *previous = producer(process.host.producer)) {
-    if (previous->device || !same_source(previous->source, process.host) || !same_process(previous->process, process))
+    if (previous->device || previous->source != process.host || !same_process(previous->process, process))
       invalid("xpool metadata Producer definition cannot change");
     return;
   }
@@ -213,8 +209,8 @@ void MetadataRegistry::add_device(RegisteredProcess process, BatchSource source,
   state.add_host(process);
   if (const auto *previous = state.producer(source.producer)) {
     const auto *clock = state.clock(source.clock_domain_id);
-    if (!previous->device || !same_source(previous->source, source) || !same_process(previous->process, process) ||
-        !clock || clock->owner != process.process.creation_id || clock->logical_device != logical_device ||
+    if (!previous->device || previous->source != source || !same_process(previous->process, process) || !clock ||
+        clock->owner != process.process.creation_id || clock->logical_device != logical_device ||
         clock->epoch != raw_epoch || clock->physical != physical_device_uuid)
       state.invalid("xpool metadata Device Producer definition cannot change");
     return;
@@ -464,12 +460,22 @@ void detail::MetadataState::mark_registered(std::uint64_t revision) {
   mark(templates);
   mark(artifacts);
 }
+BatchInfo MetadataRegistry::initialize_catalog(std::shared_ptr<MetadataCatalog> catalog) {
+  if (!catalog || catalog->source() != source())
+    state_->invalid("xpool metadata initialization requires a catalog for the same Source");
+  const auto first = catalog->append(1, document(1));
+  bind_catalog(std::move(catalog));
+  auto info = BatchInfo{.metadata_revision = first.revision};
+  std::copy_n(first.sha256.begin(), info.metadata_sha256_prefix.size(), info.metadata_sha256_prefix.begin());
+  return info;
+}
 void MetadataRegistry::bind_catalog(std::shared_ptr<MetadataCatalog> catalog) {
   const auto lock = std::lock_guard{state_->mutex};
   auto &state = *state_;
   const auto first = catalog ? catalog->at(0) : std::nullopt;
   if (state.catalog_bound || !first || catalog->size() != 1 || state.rendered_revision != 1 || first->revision != 1 ||
-      !same_source(first->source, state.source) || first->sha256 != state.rendered_hash)
+      first->source != state.source ||
+      !std::ranges::equal(first->bytes, std::span{state.document, state.document_size}))
     state.invalid("xpool semantic metadata catalog must contain its exact first complete document");
   state.mark_registered(1);
   catalog->install_coverage({state_, [](void *context, std::span<const Event> events, std::uint64_t revision) {

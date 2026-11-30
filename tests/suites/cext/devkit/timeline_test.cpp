@@ -1,15 +1,21 @@
 #include <array>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include <xpool/devkit/timeline/chunk.hpp>
+#include <xpool/devkit/timeline/devicechannel.hpp>
 #include <xpool/devkit/timeline/error.hpp>
 #include <xpool/devkit/timeline/hostchannel.hpp>
 #include <xpool/devkit/timeline/options.hpp>
+#include <xpool/devkit/timeline/preparation.hpp>
 #include <xpool/devkit/timeline/routingevent.hpp>
 #include <xpool/devkit/timeline/transportevent.hpp>
+
+namespace timeline = xpool::devkit::timeline;
 
 namespace {
 std::vector<std::byte> unhex(std::string_view text) {
@@ -1322,6 +1328,54 @@ TEST(TimelineBudgetTest, IncompleteAndOverflowingRequirementsRejectAdmission) {
   demand.events = static_cast<std::size_t>(-1);
   demand.transfer = 1;
   EXPECT_THROW(demand.admit(4096), xpool::devkit::timeline::CollectionError);
+}
+
+TEST(TimelineBudgetTest, FrozenPolicyReusesLedgersAndService) {
+  auto preparation = timeline::ProcessPreparation{};
+  auto observers = xpool::debug::Options{};
+  observers.graph_observer.enable = true;
+  const auto policy = timeline::make_collection_policy({}, observers);
+  preparation.configure(policy);
+  const auto budgets = preparation.budgets().value();
+  const auto service = preparation.collection_service();
+  preparation.configure(policy);
+  EXPECT_EQ(preparation.collection_service(), service);
+  EXPECT_EQ(service->host_budget(), budgets.host);
+  EXPECT_EQ(service->disk_budget(), budgets.disk);
+  auto changed = policy;
+  ++changed.limits.host_bytes;
+  EXPECT_THROW(preparation.configure(changed), timeline::CollectionError);
+  EXPECT_EQ(preparation.budgets()->host, budgets.host);
+  EXPECT_EQ(budgets.host->report().limit, policy.limits.host_bytes);
+}
+
+TEST(TimelineBudgetTest, PoolLayoutPreservesOffsetsAndBudgetErrors) {
+  const auto check = [](const auto &layout, std::size_t events, std::size_t controls, std::size_t state) {
+    EXPECT_EQ(layout.event_bytes, events);
+    EXPECT_EQ(layout.control_offset, events);
+    EXPECT_EQ(layout.control_bytes, controls);
+    EXPECT_EQ(layout.state_offset, events + controls);
+    EXPECT_EQ(layout.state_bytes, state);
+    EXPECT_EQ(layout.total_bytes, (events + controls + state + 255) / 256 * 256);
+  };
+  check(timeline::HostSlotPool::layout(3), 3 * sizeof(timeline::Event), 3 * sizeof(timeline::SlotControl),
+        sizeof(timeline::SlotPoolState));
+  check(timeline::HostBatchPool::layout(3, 5), 15 * sizeof(timeline::Event), 3 * sizeof(timeline::BatchControl),
+        sizeof(timeline::BatchPoolState));
+  EXPECT_THROW(timeline::HostSlotPool::layout(3, 12), std::invalid_argument);
+  EXPECT_THROW(timeline::HostBatchPool::layout(1, timeline::Chunk::maximum_events + 1), std::invalid_argument);
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  EXPECT_THROW(timeline::HostSlotPool::layout(maximum), std::overflow_error);
+  EXPECT_THROW(timeline::HostSlotPool::layout(maximum / sizeof(timeline::Event)), std::overflow_error);
+  EXPECT_THROW(timeline::HostBatchPool::layout(maximum, 2), std::overflow_error);
+  const auto budget = timeline::MemoryBudget::create(1 << 20);
+  const auto source = timeline::BatchSource{.producer = 1, .clock_domain_id = 1};
+  try {
+    timeline::DeviceChannel::prepare(budget, budget, source, {.metadata_revision = 1}, 0, maximum, 1, 1);
+    FAIL() << "overflowing slot geometry was admitted";
+  } catch (const timeline::CollectionError &error) {
+    EXPECT_EQ(error.code(), timeline::CollectionErrorCode::ResourceBudget);
+  }
 }
 
 TEST(TimelineWireTest, RoutingRetainsIdentityAndLeaseAcrossCapacityOutcomes) {

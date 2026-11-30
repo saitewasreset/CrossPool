@@ -43,7 +43,6 @@ public:
   ProcessPreparation &operator=(const ProcessPreparation &) = delete;
   /// Freeze an already validated xpool.config projection. Equal retries succeed;
   /// changed policy, including its full configuration digest, is rejected.
-  /// Existing Graph-only ledgers must have the same Host/disk limits.
   /// \throws CollectionError for policy mismatch or incomplete unified support.
   void configure(CollectionPolicy policy);
   /// Copy the installed value, or null before bootstrap configuration.
@@ -93,11 +92,7 @@ public:
                                                                        bool owns_allocations);
 
 private:
-  ProcessBudgets acquire(std::size_t host_bytes, std::size_t disk_bytes, std::size_t metadata_reserve_bytes);
-  std::shared_ptr<CollectionService> acquire_service(std::shared_ptr<MemoryBudget> host,
-                                                     std::shared_ptr<DiskBudget> disk,
-                                                     std::chrono::milliseconds cadence);
-  void require_limits(std::size_t host_bytes, std::size_t disk_bytes, std::size_t metadata_reserve_bytes) const;
+  ProcessBudgets acquire();
   mutable std::mutex mutex_;
   std::optional<CollectionPolicy> policy_;
   std::optional<std::chrono::steady_clock::time_point> retirement_deadline_;
