@@ -49,7 +49,7 @@ struct RegisteredProcess {
   /// Run, unique Host Producer and its registered monotonic clock.
   BatchSource host;
   /// Launcher-only exact OS creation key; zero in imported metadata values.
-  /// This lookup fact is never an identity or a C0 metadata field.
+  /// This lookup fact is never an identity or a timeline metadata field.
   std::uint64_t start_key = 0;
 };
 

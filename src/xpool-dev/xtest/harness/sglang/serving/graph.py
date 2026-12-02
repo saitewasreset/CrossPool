@@ -1,4 +1,4 @@
-"""Read registered v7 SGLang Host Graph evidence for serving assertions."""
+"""Read registered SGLang Host Graph evidence for serving assertions."""
 
 from __future__ import annotations
 

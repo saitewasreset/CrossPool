@@ -160,7 +160,7 @@ public:
   }
 
   /// Source-local totals after every API call has retired; Reserved/Copying
-  /// owners may remain. This is not live C0 quality or a Host/Device handshake.
+  /// owners may remain. This is not live timeline quality or a Host/Device handshake.
   /// Inconsistent observations and saturation clear exact_totals; they never
   /// claim a known complete final tail.
   XPOOL_DEVICE_FN SourceCounts quiescent_counts() const {

@@ -21,7 +21,7 @@ installed = False
 
 
 class RoutingRecord(TypedDict):
-    """v7 attachment facts; tensor index is only a storage location."""
+    """Routing attachment facts; tensor index is only a storage location."""
 
     owner: int
     sequence: int

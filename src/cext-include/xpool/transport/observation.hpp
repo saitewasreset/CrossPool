@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/transport/observation.hpp
-/// \brief C0 Transport observation prefix and control-plane descriptor.
+/// \brief Transport observation prefix and control-plane descriptor.
 
 #include <cstddef>
 #include <cstdint>
@@ -31,7 +31,7 @@ static_assert(offsetof(ObservationWord, operation_sequence) == 0);
 static_assert(std::is_trivially_copyable_v<ObservationWord>);
 
 /// Internal Operation evidence state, independent of production result codes.
-/// These values are not C0 wire enums. Unavailable or conflicting input stops
+/// These values are not timeline wire enums. Unavailable or conflicting input stops
 /// this local identity domain; exhaustion additionally reports its exact cause.
 enum class OperationStatus : std::uint32_t { Available, Unavailable, Conflict, IdentityExhausted };
 
@@ -136,10 +136,10 @@ private:
 };
 static_assert(std::is_trivially_copyable_v<ObservationView>);
 
-/// Exact six-field C0 sibling of the existing Transport Arena handle. The
+/// Six-field observation descriptor carried alongside the Transport Arena handle. The
 /// opaque CUDA handle stays in the control plane, never in timeline metadata.
 struct ObservationRegion {
-  /// Required C0 version; participants reject incompatible preparation.
+  /// Required version; participants reject incompatible preparation.
   std::uint32_t version = xpool::devkit::timeline::kContractVersion;
   /// Registered AtnAgent Device Producer that allocated the Endpoint.
   std::uint64_t owner_producer = 0;

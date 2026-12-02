@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/chunk.hpp
-/// \brief Bounded v7 byte codecs over caller-owned Event and metadata storage.
+/// \brief Bounded timeline byte codecs over caller-owned Event and metadata storage.
 
 #include <array>
 #include <cstddef>
@@ -36,7 +36,7 @@ struct ChunkMetadata {
 /// and remain immutable throughout encoding. Decoded Events borrow the supplied
 /// output storage; neither this value nor the codec creates a payload allocation.
 struct Chunk {
-  /// Frozen byte size of the raw v7 header.
+  /// Frozen byte size of the raw chunk header.
   static constexpr std::size_t header_bytes = 128;
   /// Maximum complete file size, including its header.
   static constexpr std::size_t maximum_bytes = 1048576;
@@ -78,7 +78,7 @@ struct Chunk {
   /// and cross-Event reference validation belong to the caller's metadata owner;
   /// a successful byte decode alone is not complete strict-parser acceptance.
   /// No destination Event is changed on any validation or capacity failure.
-  /// \throws ParseError with C0 code and file-relative byte/source context;
+  /// \throws ParseError with code and file-relative byte/source context;
   /// CollectionError resource_budget for insufficient Event storage;
   /// std::invalid_argument when destination overlaps input/metadata bytes.
   static Chunk decode(std::span<const std::byte> input, const ChunkMetadata &metadata, std::span<Event> destination,

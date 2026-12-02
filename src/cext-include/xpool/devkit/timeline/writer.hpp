@@ -63,7 +63,7 @@ public:
   /// until a later bounded discard. The Collector belongs to the same source.
   /// \throws CollectionError for publication or ownership failures.
   bool write_one(Collector &collector);
-  /// Publish one complete immutable C0 quality image from the fixed typed
+  /// Publish one complete immutable timeline quality image from the fixed typed
   /// fields, including nullable pending and cumulative u64 counters.
   /// \throws CollectionError with resource_budget, metadata_unavailable or io.
   void publish_quality(const QualitySnapshot &snapshot);

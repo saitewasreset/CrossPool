@@ -43,7 +43,7 @@ struct TransportRecordingEndpoint {
   std::uint64_t generation = 0;        ///< Registered Generation reference.
   std::uint64_t instance_index = 0;    ///< Actual Transport arena index.
   std::uint32_t instance_rank = 0;     ///< Actual Transport rank.
-  std::uint32_t role = 0;              ///< C0 Instance=1 or AtnAgent=2.
+  std::uint32_t role = 0;              ///< Instance=1 or AtnAgent=2.
   std::uint64_t diagnostics = 0;       ///< Sticky local failures; no unbounded diagnostic log.
   TransportCurrent current{};          ///< Facts retained even when an earlier Event is lost.
 };

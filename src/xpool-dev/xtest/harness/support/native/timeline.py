@@ -1,4 +1,4 @@
-"""Read v7 evidence for assertions; never export runtime compatibility snapshots."""
+"""Read timeline evidence for assertions; never export runtime compatibility snapshots."""
 
 from __future__ import annotations
 

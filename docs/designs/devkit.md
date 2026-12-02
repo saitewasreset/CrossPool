@@ -6,7 +6,7 @@ Resolved Debug policy is immutable after native initialization.
 
 ## Collection ownership
 
-Transport and Fabric Hooks publish immutable version-7 Events into one Device
+Transport and Fabric Hooks publish immutable Events into one Device
 Source per observed process/Device. Graph Host calls use the registered Host
 Source. Runtime preparation distributes one Run UUID and registered Producer,
 Generation, clock and Endpoint identities before capture. Observation state stays
@@ -86,8 +86,8 @@ identities. Dense and non-Router participants declare Routing not_applicable.
 
 Raw publication uses XPOOLC07, 256-byte Events and immutable metadata/quality
 revisions. Reserved bytes 136–143 are zero and presence bit 8 is forbidden.
-Artifacts and IPC descriptors accept version 7 only; no older-version fallback
-is installed. The Native ABI and calibration algorithm versions are independent.
+Readers and participants reject unsupported artifact and IPC descriptor versions.
+The Native ABI and calibration algorithm versions are independent.
 The Writer publishes required metadata before referencing chunks and closes
 same-directory temporary files before atomic no-replace publication. Failed
 extents remain charged to the disk quota. Legacy getters, reconstructed Records,
@@ -106,10 +106,10 @@ Sources spanning multiple class directories keep one chunk sequence space and
 count each Event once. Exact metadata and cumulative Source quality are copied
 to each registered directory; every physical copy uses the shared disk ledger.
 Equal directories coalesce publications. Configure sibling class directories
-under a common capture root for convenient offline consumption. A1 takes explicit
-file inventories; A3 requires input-relative paths and one Routing attachment
-root. It does not discover files or import closing indices automatically: their
-entries belong in the explicit input manifest. Graph paths resolve relative to
+under a common capture root for convenient offline consumption. Offline
+reconstruction takes explicit file inventories. Trace export requires
+input-relative paths and one Routing attachment root. List the files and closing
+index entries in the input manifest. Graph paths resolve relative to
 the Graph Run directory. Conversion outputs use a separate directory and quota.
 
 Unified mode remains rejected until Dynamic Context, calibration and complete

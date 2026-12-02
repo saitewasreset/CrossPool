@@ -41,7 +41,8 @@ void bind_transport(py::module_ &module) {
   transport.attr("OBSERVATION_ALLOCATION_BYTES") = xpool::transport::ObservationPool::allocation_bytes;
   py::class_<xpool::transport::ObservationPool, std::shared_ptr<xpool::transport::ObservationPool>>(
       transport, "ObservationPool", "Process-lifetime bounded IPC owner; created only by common preparation.");
-  py::class_<xpool::transport::ObservationRegion>(transport, "ObservationRegion", "Immutable C0 v4 IPC descriptor.")
+  py::class_<xpool::transport::ObservationRegion>(transport, "ObservationRegion",
+                                                  "Immutable Transport observation IPC descriptor.")
       .def(py::init([](std::uint32_t version, std::uint64_t owner, std::uint64_t sequence, std::uint64_t generation,
                        std::uint64_t allocation_bytes, const std::string &handle) {
              auto value = xpool::transport::ObservationRegion{
@@ -51,7 +52,8 @@ void bind_transport(py::module_ &module) {
            }),
            py::arg("version"), py::arg("owner_producer"), py::arg("endpoint_sequence"), py::arg("generation"),
            py::arg("allocation_bytes"), py::arg("handle"))
-      .def_readonly("version", &xpool::transport::ObservationRegion::version, "C0 descriptor version, exactly four.")
+      .def_readonly("version", &xpool::transport::ObservationRegion::version,
+                    "Transport observation descriptor format version.")
       .def_readonly("owner_producer", &xpool::transport::ObservationRegion::owner_producer,
                     "Actual AtnAgent Device Producer.")
       .def_readonly("endpoint_sequence", &xpool::transport::ObservationRegion::endpoint_sequence,

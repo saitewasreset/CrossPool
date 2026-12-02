@@ -47,7 +47,7 @@ XPOOL_HOST_DEVICE_FN inline bool make_fabric_atn_event(const FabricAtnCurrent &c
       (wire_kind >= 202 && (!current.admission_known || current.executor_lease_sequence == 0)) ||
       (wire_kind >= 204 && (!current.commit_known || !xpool::ffn::is_valid(current.result))))
     return false;
-  // C0: Generation, Invocation, request/FFN facts, DP rows, PE.
+  // Event fields: Generation, Invocation, request/FFN facts, DP rows, PE.
   output = Event{.raw_time_ns = time_ns,
                  .clock_domain_id = source.clock_domain_id,
                  .kind = wire_kind,

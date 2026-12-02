@@ -139,7 +139,7 @@ class ObservationPeMember(BaseModel):
 
 
 class ObservationPreparation(BaseModel):
-    """Bounded B1 preparation envelope on the existing Fabric plan, separate from C0 raw metadata."""
+    """Bounded collection preparation carried by the Fabric plan."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

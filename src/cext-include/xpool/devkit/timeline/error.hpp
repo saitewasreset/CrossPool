@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/error.hpp
-/// \brief Structured C0 collection and artifact failures, independent of text.
+/// \brief Structured collection and artifact failures, independent of text.
 
 #include <cstddef>
 #include <cstdint>
@@ -14,7 +14,7 @@
 
 namespace xpool::devkit::timeline {
 
-/// Frozen collection failure values from the Native C0 boundary.
+/// Frozen collection failure values from the native collection interface.
 enum class CollectionErrorCode : std::uint32_t {
   ResourceBudget = 1,
   Allocation = 2,
@@ -24,7 +24,7 @@ enum class CollectionErrorCode : std::uint32_t {
   MetadataUnavailable = 6,
 };
 
-/// Return the exact C0 lowercase name; invalid values return an empty view.
+/// Return the exact lowercase name; invalid values return an empty view.
 std::string_view collection_error_name(CollectionErrorCode code) noexcept;
 
 /// Host collection failure. Recovery branches on code, not exception text.
@@ -33,7 +33,7 @@ public:
   /// Retain the failing source, optional filesystem path and underlying cause.
   CollectionError(CollectionErrorCode code, std::uint64_t producer, std::string message,
                   std::optional<std::filesystem::path> path = std::nullopt, std::string root_cause = {});
-  /// C0 category used for structured recovery.
+  /// Category used for structured recovery.
   CollectionErrorCode code() const noexcept { return code_; }
   /// Source involved, or zero when no source has been admitted yet.
   std::uint64_t producer() const noexcept { return producer_; }
@@ -66,7 +66,7 @@ enum class ParseErrorCode {
   EventConflict,
 };
 
-/// Return the exact C0 error spelling; invalid values return an empty view.
+/// Return the exact error spelling; invalid values return an empty view.
 std::string_view parse_error_name(ParseErrorCode code) noexcept;
 
 /// Structured malformed-artifact error; legal missing evidence is not an error.
@@ -78,7 +78,7 @@ public:
   ParseError(ParseErrorCode code, std::string message, std::size_t offset = 0, std::uint64_t producer = 0,
              std::optional<std::uint64_t> event_sequence = std::nullopt,
              std::optional<std::filesystem::path> path = std::nullopt, std::string root_cause = {});
-  /// Exact C0 parse failure category.
+  /// Exact parse failure category.
   ParseErrorCode code() const noexcept { return code_; }
   /// Byte offset in the owning input boundary.
   std::size_t offset() const noexcept { return offset_; }

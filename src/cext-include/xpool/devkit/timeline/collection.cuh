@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/collection.cuh
-/// \brief C0 Device reservation, commit and abandon entry points.
+/// \brief Timeline Device reservation, commit and abandon entry points.
 
 #include <cuda/std/span>
 

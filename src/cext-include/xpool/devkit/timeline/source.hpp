@@ -80,7 +80,7 @@ struct SourceCounts {
 
 namespace detail {
 
-/// Check the C0 attempt equation without adding potentially saturated outcomes.
+/// Check the attempt equation without adding potentially saturated outcomes.
 template <class Counts>
 XPOOL_HOST_DEVICE_FN constexpr bool attempts_conserved(const Counts &counts, std::uint64_t pending) noexcept {
   auto remaining = counts.attempted;
@@ -178,15 +178,14 @@ static_assert(std::is_trivially_copyable_v<DeviceSourceState>);
 /// A source with concurrent reservation, outcome and read calls. All storage
 /// outlives API calls and held readers. At most kAttemptConcurrencyLimit
 /// reservations overlap. Valid service paths allocate no memory, perform no
-/// I/O and do not wait. C0's typed-error HostBuffer facade remains separate.
+/// I/O and do not wait.
 class HostEventSource {
 public:
   /// Bind immutable provenance and initialized, disjoint storage. Retained
   /// history must satisfy attempted = committed + dropped_full + abandoned;
   /// all newly bound slots are Free. A retained history is not crash recovery.
   /// \throws std::invalid_argument for invalid source/storage/history and
-  /// std::overflow_error for layout arithmetic. The future C0 facade translates
-  /// these low-level errors into CollectionError.
+  /// std::overflow_error for layout arithmetic. HostBuffer translates these errors into CollectionError.
   HostEventSource(BatchSource source, std::span<Event> events, std::span<SlotControl> slots, SlotPoolState &pool_state,
                   SourceState &state);
 

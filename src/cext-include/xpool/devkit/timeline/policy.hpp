@@ -68,7 +68,7 @@ struct CollectionPolicy {
   bool graph_events() const noexcept { return unified || observers.graph_observer.enable; }
   /// Raw routing enablement.
   bool routing_events() const noexcept { return unified || observers.ffn_routing_observer.enable; }
-  /// C0 immutable shared identity policy for both Transport participants.
+  /// Immutable shared identity policy for both Transport participants.
   bool transport_identity_required() const noexcept;
   bool operator==(const CollectionPolicy &) const = default;
 };

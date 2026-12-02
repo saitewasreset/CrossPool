@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/options.hpp
-/// \brief C0 preparation policy and fixed logical Device minimum.
+/// \brief Timeline preparation policy and fixed logical Device minimum.
 
 #include <cstddef>
 #include <cstdint>
@@ -32,7 +32,7 @@ struct Options {
   std::size_t metadata_reserve_bytes = 8388608;
   /// Additional observation wait in milliseconds, within the production deadline.
   std::uint64_t shutdown_wait_ms = 5000;
-  /// Fixed C0 v7 block length of ten sampling attempts.
+  /// Fixed block length of ten sampling attempts.
   std::size_t calibration_block_attempts = 10;
   /// Immutable Event slots per Device Producer.
   std::size_t device_event_slot_capacity = 16384;
@@ -43,11 +43,11 @@ struct Options {
   /// Raw Device-clock sample slots in this process.
   std::size_t sampler_slot_capacity = 1;
 
-  /// Check pairing, positive widths, v7 bounds and the known unified minimum.
+  /// Check pairing, positive widths, timeline format bounds and the known unified minimum.
   /// Outdir is an absolute resolved path supplied by xpool.config.
   /// \throws CollectionError resource_budget; performs no I/O/CUDA/allocation.
   void validate() const;
-  /// Fixed C0 full-category logical lower bound before per-allocation rounding,
+  /// Fixed full-category logical lower bound before per-allocation rounding,
   /// transfer scratch or other implementation storage. Never full admission.
   /// \throws CollectionError resource_budget on size overflow.
   std::size_t logical_device_minimum() const;

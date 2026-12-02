@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/collector.hpp
-/// \brief Bounded per-Producer consumption, outcome reporting and C0 quality.
+/// \brief Bounded per-Producer consumption, outcome reporting and timeline quality.
 
 #include <array>
 #include <atomic>
@@ -151,7 +151,7 @@ PollResult poll(Collector &collector, std::uint32_t max_events);
 /// \throws CollectionError with invalid_release for stale, double, or unreported
 /// release. Failure retains ownership; release never implies file publication.
 void release(Collector &collector, ConsumeToken token);
-/// Return cumulative typed C0 evidence. Active images contain monotone lower
+/// Return cumulative typed evidence. Active images contain monotone lower
 /// bounds and unknown pending; exact final values require source/export
 /// retirement and nonsaturated counters. No producer or Writer is frozen.
 /// \throws CollectionError if quality-image identities exhaust or the Host clock fails.

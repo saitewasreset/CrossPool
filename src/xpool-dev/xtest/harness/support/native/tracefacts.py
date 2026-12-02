@@ -1,4 +1,4 @@
-"""Test-only protocol facts derived from v7 Events; no runtime export format."""
+"""Test-only protocol facts derived from timeline Events; no runtime export format."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Registered v7 Host Graph events for SGLang runner calls."""
+"""Registered Host Graph events for SGLang runner calls."""
 
 from __future__ import annotations
 

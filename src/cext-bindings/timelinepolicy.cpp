@@ -32,7 +32,7 @@ void bind_timeline_policy(py::module_ &module) {
       .def_readonly("shutdown_wait_ms", &timeline::PolicyLimits::shutdown_wait_ms,
                     "Maximum additional observation wait within the production deadline, in milliseconds.")
       .def_readonly("calibration_block_attempts", &timeline::PolicyLimits::calibration_block_attempts,
-                    "Fixed C0 calibration attempts per block.")
+                    "Fixed calibration attempts per block.")
       .def_readonly("device_event_slot_capacity", &timeline::PolicyLimits::device_event_slot_capacity,
                     "Immutable Device Event slot count.")
       .def_readonly("endpoint_capacity", &timeline::PolicyLimits::endpoint_capacity,

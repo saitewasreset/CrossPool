@@ -1,4 +1,4 @@
-"""Native Graph structure collection with v7 background attachment publication."""
+"""Native Graph structure collection with background attachment publication."""
 
 from xpool.native import RuntimeRole
 

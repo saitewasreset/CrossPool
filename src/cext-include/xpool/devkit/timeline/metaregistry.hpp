@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/metaregistry.hpp
-/// \brief Bounded typed C0 metadata definitions, serialization and coverage.
+/// \brief Bounded typed timeline metadata definitions, serialization and coverage.
 
 #include <array>
 #include <memory>
@@ -16,7 +16,7 @@
 
 namespace xpool::devkit::timeline {
 
-/// C0 capability declaration. NotApplicable requires actual production facts;
+/// Provider capability declaration. NotApplicable requires actual production facts;
 /// an observer's disabled flag alone never proves a branch inapplicable.
 enum class MetadataCapability { Enabled, Disabled, NotApplicable, Unavailable };
 /// Immutable process policy/capability projection for the metadata owner.
@@ -81,7 +81,7 @@ struct MetadataState;
 
 /// Source-bound semantic registry over trusted actual preparation facts.
 /// Definition identities are append-only and retain immutable prior values.
-/// Serialization uses preadmitted fixed scratch and C0's exact root keys.
+/// Serialization uses preadmitted fixed scratch and the required metadata root keys.
 /// Producer/clock/Generation/topology/reference checks precede catalog append.
 /// Runtime lifecycle calls serialize on the owning preparation thread; coverage
 /// validation may run concurrently on the collection lane under the state lock.

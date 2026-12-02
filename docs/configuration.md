@@ -44,7 +44,8 @@ endpoint selection out of machine-local `.env` files. See
 
 `debug.timeline` configures timeline collection at process startup. Once
 installed, its values are fixed for the lifetime of the process. Timeline
-artifacts and IPC descriptors use the version 7 format.
+artifacts and IPC descriptors use the formats described in
+[Serialized observations](designs/devkit.md#serialized-observations).
 
 Timeline settings are read from the environment. Set `XPOOL_DEBUG_TIMELINE_ENABLE`
 and `XPOOL_DEBUG_TIMELINE_OUTDIR` together. The complete environment template
@@ -71,7 +72,7 @@ storage. Missing sizes fail admission; they are not assumed to be zero. Transpor
 and Fabric Event capacities use timeline limits; Routing tensor record capacity
 is separate from Event capacity.
 
-Independent observers use the bounded version-7 collection service.
+Independent observers use the bounded timeline collection service.
 `DebugConfig.native_options()` rejects unified mode until Dynamic Context,
 calibration and complete association providers are connected.
 

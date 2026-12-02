@@ -21,7 +21,7 @@ enum class FabricRecordingStatus {
 };
 
 /// Bounded internal diagnostics for facts rejected before Event reservation.
-/// These bits do not imply an Event attempt or a public C0 stop reason.
+/// These bits do not imply an Event attempt or a public timeline stop reason.
 enum class FabricDiagnostic : std::uint64_t {
   MissingOperation = 1,     ///< Association has no published Operation fact.
   ConflictingOperation = 2, ///< Operation facts disagree; do not choose one.
@@ -91,7 +91,7 @@ struct FabricRecordingConfig {
 /// Never a wire structure. exact requires actual producer quiescence and no
 /// counter overflow; active samples are monotone lower bounds on the Host.
 struct FabricProgress {
-  std::uint64_t diagnostics = 0; ///< Internal sticky bits, not C0 JSON fields.
+  std::uint64_t diagnostics = 0; ///< Internal sticky bits, not timeline JSON fields.
   bool exact = false;            ///< Producer quiescence, independent of export completion.
 };
 

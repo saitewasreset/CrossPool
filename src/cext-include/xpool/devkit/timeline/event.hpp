@@ -10,7 +10,7 @@
 
 namespace xpool::devkit::timeline {
 
-/// C0 event value. Presence bits distinguish absent facts from recorded zero.
+/// Event value. Presence bits distinguish absent facts from recorded zero.
 /// Run and Producer belong to the containing batch, not this value. Native
 /// padding is never a wire encoding; exporters encode fields explicitly.
 struct alignas(8) Event {
@@ -23,9 +23,9 @@ struct alignas(8) Event {
   std::uint64_t raw_time_ns = 0;
   /// Registered source clock domain; raw times retain this provenance.
   std::uint64_t clock_domain_id = 0;
-  /// Explicit C0 event kind, independent of production Hook enum ordinals.
+  /// Explicit event kind, independent of production Hook enum ordinals.
   std::uint32_t kind = 0;
-  /// C0 known-fact group mask; absent fields stay zero.
+  /// Known-fact group mask; absent fields stay zero.
   std::uint32_t presence = 0;
   /// Registered Fabric Generation reference.
   std::uint64_t generation = 0;
@@ -53,7 +53,7 @@ struct alignas(8) Event {
   std::uint64_t attachment_owner = 0;
   /// Stable attachment identity, independent of tensor-pool position.
   std::uint64_t attachment_sequence = 0;
-  /// Reserved v7 wire bytes; always zero.
+  /// Reserved wire bytes; always zero.
   std::uint64_t reserved_zero = 0;
   /// Zero-based model FFN layer ordinal.
   std::uint64_t layer_ordinal = 0;
@@ -75,13 +75,13 @@ struct alignas(8) Event {
   std::uint32_t delivery = 0;
   /// Site-local observed result; zero means Ok only when present.
   std::uint32_t result_code = 0;
-  /// C0 observation role, distinct from the process runtime role.
+  /// Observation role, distinct from the process runtime role.
   std::uint32_t role = 0;
   /// Zero-based Instance rank when present.
   std::uint32_t instance_rank = 0;
   /// Source NVSHMEM PE when present; absent stores zero.
   std::int32_t pe = 0;
-  /// First kind-specific word, interpreted by the C0 event family.
+  /// First kind-specific word, interpreted by the timeline event family.
   std::uint64_t data0 = 0;
   /// Second kind-specific word.
   std::uint64_t data1 = 0;

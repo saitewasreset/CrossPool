@@ -78,7 +78,7 @@ class FfnSchedulingPolicy(StrEnum):
 
 
 class TimelineDebugConfig(BaseModel):
-    """Immutable C0 v7 collection preparation policy.
+    """Immutable timeline collection preparation policy.
 
     Valid policy is distinct from installed collection capabilities. Runtime
     preparation still rejects unified mode until its providers are connected.
@@ -104,7 +104,7 @@ class TimelineDebugConfig(BaseModel):
         default=5000, gt=0, le=5000, strict=True, description="Additional observation shutdown wait in milliseconds."
     )
     calibration_block_attempts: int = Field(
-        default=10, ge=10, le=10, strict=True, description="Sampling block length, fixed to ten in C0 v7."
+        default=10, ge=10, le=10, strict=True, description="Sampling block length, fixed to ten."
     )
     device_event_slot_capacity: int = Field(
         default=16384, gt=0, le=2**64 - 1, strict=True, description="Immutable Event slots per process/Device."
@@ -136,7 +136,7 @@ class TimelineDebugConfig(BaseModel):
         return None if value is None else value.expanduser().resolve()
 
     def logical_device_minimum(self) -> int:
-        """Return only the C0 logical lower bound, excluding implementation storage.
+        """Return only the timeline logical lower bound, excluding implementation storage.
 
         Raises:
             ValueError: If the declared configuration overflows its native width.

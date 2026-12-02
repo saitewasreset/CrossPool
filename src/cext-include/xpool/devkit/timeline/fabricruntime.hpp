@@ -38,7 +38,7 @@ bool finish_retirement();
 /// Complete optional Device allocation demand for this participant shape.
 std::size_t allocation_bytes(std::size_t instances, std::size_t lanes);
 
-/// Last completed bounded diagnostic sample, independent of C0 quality fields.
+/// Last completed bounded diagnostic sample, independent of timeline quality fields.
 /// Reading it never synchronizes CUDA; active counts remain lower bounds.
 timeline::FabricProgress recording_progress();
 

@@ -65,7 +65,7 @@ def fabric_trace_report(
     outdir: Path,
     failure: xpool.native.fabric.FailurePayload | None,
 ) -> FabricParticipantReport:
-    """Read published v7 artifacts after worker retirement, retaining test facts."""
+    """Read published timeline artifacts after worker retirement, retaining test facts."""
 
     sources = read_sources(outdir)
     device = next(

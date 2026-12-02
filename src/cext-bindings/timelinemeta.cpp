@@ -11,7 +11,7 @@ namespace timeline = xpool::devkit::timeline;
 namespace xpool::bindings {
 void bind_timeline_meta(py::module_ &module) {
   py::enum_<timeline::MetadataCapability>(module, "MetadataCapability",
-                                          "C0 provider availability, independent of configuration enablement.")
+                                          "Provider availability, independent of configuration enablement.")
       .value("enabled", timeline::MetadataCapability::Enabled)
       .value("disabled", timeline::MetadataCapability::Disabled)
       .value("not_applicable", timeline::MetadataCapability::NotApplicable)

@@ -38,7 +38,7 @@ class FabricInstanceCommand(StrEnum):
 
 
 class DeliveryVariant(IntEnum):
-    """Delivery branch values retained from version-7 Events."""
+    """Delivery branch values retained from timeline Events."""
 
     DIRECT_PARTIAL = 1
     SINGLE_COMPLETE = 2

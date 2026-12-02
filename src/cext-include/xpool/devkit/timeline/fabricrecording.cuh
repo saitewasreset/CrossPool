@@ -28,7 +28,7 @@ XPOOL_DEVICE_FN inline bool fabric_installed(FabricRecordingView view) {
 
 /// Record one known pre-reservation failure without inventing Source counters.
 /// Disabled views are no-ops. Callers select the actual cause; missing Operation
-/// is not Context capacity exhaustion, and a conflict is not a new C0 counter.
+/// is not Context capacity exhaustion, and a conflict is not a new timeline counter.
 XPOOL_DEVICE_FN inline void record_fabric_diagnostic(FabricRecordingView view, FabricDiagnostic diagnostic) {
   if (detail::fabric_installed(view))
     cuda::atomic_ref<std::uint64_t, cuda::thread_scope_device>{view.state->diagnostics}.fetch_or(

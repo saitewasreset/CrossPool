@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/quality.hpp
-/// \brief Typed C0 source quality, independent stage counters and unknown tails.
+/// \brief Typed source quality, independent stage counters and unknown tails.
 
 #include <array>
 #include <cstddef>
@@ -27,7 +27,7 @@ enum class StopReason : std::uint32_t {
 /// Whether accepted work has a known complete, pending, or unknown tail.
 enum class Tail : std::uint32_t { Complete, Pending, Unknown };
 
-/// Cumulative C0 counters. They are never summed across checkpoint revisions.
+/// Cumulative timeline counters. They are never summed across checkpoint revisions.
 struct QualityCounters {
   /// Accepted reservation attempts, including Full.
   std::uint64_t attempted = 0;
@@ -67,7 +67,7 @@ struct QualityCounters {
   std::uint64_t context_unavailable = 0;
 };
 
-/// Native representation of one immutable C0 quality image. Active lower-bound
+/// Native representation of one immutable timeline quality image. Active lower-bound
 /// images explicitly omit pending and never claim exact or final totals.
 struct QualitySnapshot {
   /// Version shared with raw chunks and metadata.

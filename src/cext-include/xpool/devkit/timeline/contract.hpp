@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/contract.hpp
-/// \brief C0 v7 vocabulary, independent of production enum ordinals.
+/// \brief Timeline wire vocabulary, independent of production enum ordinals.
 
 #include <cstdint>
 #include <string_view>

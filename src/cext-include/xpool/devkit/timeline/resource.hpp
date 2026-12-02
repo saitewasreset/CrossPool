@@ -17,7 +17,7 @@
 
 namespace xpool::devkit::timeline {
 
-/// Mutually exclusive physical allocation owners, independent of C0 wire data.
+/// Mutually exclusive physical allocation owners, independent of timeline wire data.
 /// Classify each allocation once; never also charge its inclusive pool total.
 enum class MemoryKind : std::size_t { Events, Control, Transfer, Delivery, Writer, Metadata, Snapshot, Threads, Count };
 

@@ -15,7 +15,7 @@ py::str uuid_text(const timeline::IdentityUuid &uuid) {
   return py::str(text.data(), text.size());
 }
 void bind_errors(py::module_ &module) {
-  py::enum_<timeline::CollectionErrorCode>(module, "CollectionErrorCode", "Fixed C0 recovery categories.")
+  py::enum_<timeline::CollectionErrorCode>(module, "CollectionErrorCode", "Fixed recovery categories.")
       .value("resource_budget", timeline::CollectionErrorCode::ResourceBudget)
       .value("allocation", timeline::CollectionErrorCode::Allocation)
       .value("transfer", timeline::CollectionErrorCode::Transfer)
@@ -82,7 +82,7 @@ void bind_timeline(py::module_ &devkit) {
   options.def_readwrite("shutdown_wait_ms", &timeline::Options::shutdown_wait_ms,
                         "Maximum additional observation wait within the production deadline, in milliseconds.");
   options.def_readwrite("calibration_block_attempts", &timeline::Options::calibration_block_attempts,
-                        "Fixed C0 calibration attempts per block.");
+                        "Fixed calibration attempts per block.");
   options.def_readwrite("device_event_slot_capacity", &timeline::Options::device_event_slot_capacity,
                         "Immutable Device Event slot count.");
   options.def_readwrite("endpoint_capacity", &timeline::Options::endpoint_capacity,

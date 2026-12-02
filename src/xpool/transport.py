@@ -51,7 +51,7 @@ class FfnRequestMetadata:
 
 
 class TransportObservationRegion(BaseModel):
-    """Immutable C0 observation descriptor carried beside an Arena handle.
+    """Immutable observation descriptor carried beside an Arena handle.
 
     This value contains only control-plane facts. It owns no CUDA mapping and
     never enters raw timeline metadata. Successful parsing proves field shape;
@@ -60,7 +60,9 @@ class TransportObservationRegion(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    version: int = Field(strict=True, ge=7, le=7, description="Required C0 descriptor version.")
+    version: int = Field(
+        strict=True, ge=7, le=7, description="Required Transport observation descriptor format version."
+    )
     owner_producer: int = Field(strict=True, ge=1, le=2**64 - 1, description="AtnAgent Device Producer.")
     endpoint_sequence: int = Field(strict=True, ge=1, le=2**64 - 1, description="Fresh Producer-local Endpoint.")
     generation: int = Field(strict=True, ge=1, le=2**64 - 1, description="Generation reference at allocation.")
@@ -94,7 +96,7 @@ class TransportArenaHandle:
 
     Attributes:
         handle: Lowercase hex CUDA IPC handle used as control-plane identity.
-        observation_region: Optional C0 descriptor, present only when immutable
+        observation_region: Optional descriptor, present only when immutable
             preparation requires shared Transport identity.
     """
 

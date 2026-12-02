@@ -522,7 +522,7 @@ reuse the test probe's fixed requests and verdict policy. The shared installed
 SGLang launch retains its bounded policy: CP one, engine random seed zero,
 trust-remote-code and error-level logs.
 
-Test observation readers consume version-7 raw chunks and immutable metadata
+Test observation readers consume raw timeline chunks and immutable metadata
 from [Devkit](devkit.md#serialized-observations). The test-only reader checks
 chunk/header CRC, exact metadata SHA-256 prefixes, Run/Producer membership and
 reserved bytes before deriving protocol facts. Typed structure and Routing

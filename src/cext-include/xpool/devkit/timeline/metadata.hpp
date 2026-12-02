@@ -43,7 +43,7 @@ struct MetadataCoverage {
 };
 
 /// Per-Producer append-only revision storage. A cold registration owner first
-/// validates full C0 metadata, unchanged prior definitions and all references,
+/// validates full timeline metadata, unchanged prior definitions and all references,
 /// then appends its complete snapshot before allowing Events with new references.
 /// This byte/ownership layer does not parse or validate the JSON schema itself.
 /// All revision slots and maximum payload bytes are admitted before service.

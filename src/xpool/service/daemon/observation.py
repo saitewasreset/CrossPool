@@ -23,7 +23,7 @@ class ObservationAdmission:
     """Retain the bounded Run directory as ordinary daemon control-plane state.
 
     ControlPlane serializes registration and constructs this owner only for
-    enabled observation. It never creates a daemon raw Producer or changes C0
+    enabled observation. It never creates a daemon raw Producer or changes timeline
     metadata's process-role schema.
     """
 

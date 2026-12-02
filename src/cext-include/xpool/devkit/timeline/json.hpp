@@ -36,7 +36,7 @@ public:
   // Without a sink the complete document must fit the worker's fixed buffer.
   JsonOutput() = default;
   explicit JsonOutput(JsonSink sink) : sink_(sink) {}
-  // Open an artifact object with its C0 version, Run and Producer fields.
+  // Open an artifact object with its version, Run and Producer fields.
   void begin_source_document(const BatchSource &source);
   // Schema keys are trusted, unescaped names. Values use their actual JSON type.
   void first_field(std::string_view name, const auto &v) {

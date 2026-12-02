@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file xpool/devkit/timeline/hostbuffer.hpp
-/// \brief Budget-owned Host source storage and typed C0 producer entry points.
+/// \brief Budget-owned Host source storage and typed producer entry points.
 
 #include <cstddef>
 #include <optional>
