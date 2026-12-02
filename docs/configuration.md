@@ -42,8 +42,11 @@ endpoint selection out of machine-local `.env` files. See
 
 ## Bounded timeline preparation
 
-`debug.timeline` is an immutable version-7 preparation policy. Its fields use the
-existing environment-only debug source rule: set `XPOOL_DEBUG_TIMELINE_ENABLE`
+`debug.timeline` configures timeline collection at process startup. Once
+installed, its values are fixed for the lifetime of the process. Timeline
+artifacts and IPC descriptors use the version 7 format.
+
+Timeline settings are read from the environment. Set `XPOOL_DEBUG_TIMELINE_ENABLE`
 and `XPOOL_DEBUG_TIMELINE_OUTDIR` together. The complete environment template
 is in [`.env.example`](../.env.example); these settings are rejected in TOML.
 Directories resolve from the working directory. Independent mode respects each
