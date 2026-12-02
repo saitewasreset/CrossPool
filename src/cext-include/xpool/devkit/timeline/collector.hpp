@@ -12,10 +12,10 @@
 #include <span>
 
 #include <xpool/devkit/timeline/batch.hpp>
-#include <xpool/devkit/timeline/collection.hpp>
 #include <xpool/devkit/timeline/counter.hpp>
 #include <xpool/devkit/timeline/fabricrecording.hpp>
 #include <xpool/devkit/timeline/handoff.hpp>
+#include <xpool/devkit/timeline/hostbuffer.hpp>
 #include <xpool/devkit/timeline/quality.hpp>
 
 namespace xpool::devkit::timeline {
