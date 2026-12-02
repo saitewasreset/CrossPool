@@ -1,25 +1,68 @@
 from __future__ import annotations
 
 import json
+import struct
+import zlib
+from hashlib import sha256
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
 from xtest.harness.support.native.observer import assert_transport_observations
 from xtest.harness.support.native.timeline import read_sources
 
-FIXTURES = Path(__file__).resolve().parents[6] / "resources" / "observability" / "v7"
-
 
 def write_vector(tmp_path: Path) -> Path:
-    """Install independent frozen C0 bytes as a one-chunk Run."""
+    """Write one Transport boundary and matching source metadata."""
 
-    encoding = json.loads((FIXTURES / "encoding.json").read_bytes())
-    vector = next(vector for vector in encoding["vectors"] if vector["id"] == "valid_one_event")
-    (tmp_path / "metadata.3.1.json").write_bytes((FIXTURES / "metadata.json").read_bytes())
-    path = tmp_path / "chunks" / "3" / "1.xpool"
+    run_id = UUID("11111111-1111-4111-8111-111111111111")
+    metadata = json.dumps(
+        {
+            "contract_version": 7,
+            "run_id": str(run_id),
+            "producer_id": 3,
+            "revision": 1,
+            "clock_domain_id": 2,
+            "process": {"pid": 101, "runtime_role": "instance"},
+            "producers": [{"id": 3, "source": "device"}],
+            "generations": [],
+            "graph_templates": [],
+        }
+    ).encode()
+    payload = bytearray(256)
+    struct.pack_into("<QQQIIQQQQ", payload, 0, 1, 100, 2, 100, 7, 1, 2, 1, 1)
+    struct.pack_into("<I", payload, 204, 1)
+    header = bytearray(128)
+    struct.pack_into(
+        "<8sHHHHQQQQQQQQQII",
+        header,
+        0,
+        b"XPOOLC07",
+        7,
+        128,
+        256,
+        0,
+        3,
+        1,
+        1,
+        1,
+        1,
+        1,
+        100,
+        100,
+        256,
+        zlib.crc32(payload),
+        0,
+    )
+    header[96:112] = run_id.bytes
+    header[112:128] = sha256(metadata).digest()[:16]
+    struct.pack_into("<I", header, 92, zlib.crc32(header))
+
+    (tmp_path / "metadata.3.1.json").write_bytes(metadata)
+    path = tmp_path / "chunks/3/1.xpool"
     path.parent.mkdir(parents=True)
-    path.write_bytes(bytes.fromhex(vector["hex"]))
+    path.write_bytes(header + payload)
     return path
 
 

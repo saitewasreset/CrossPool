@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 import xpool.native
 from xpool.config import get_global_config
-from xpool.fabric import FabricDeploymentPlan, FabricGenerationId, FabricGenerationPhase, InstanceFfnProfile
+from xpool.fabric import FabricGenerationId, FabricGenerationPhase, InstanceFfnProfile
 from xpool.model import ModelId
 from xpool.native import ABI_VERSION
 from xpool.native.ffn import ResultCode
@@ -245,7 +245,6 @@ class InstanceRankRuntime:
         self.arena_handle = None
         self.attachment_uncertain = False
         self.last_endpoint_sequence = 0
-        self.fabric_plan: FabricDeploymentPlan | None = None
         self.observation: ObservationRuntime | None = None
         self.fabric_generation: FabricGenerationId | None = None
 
@@ -361,12 +360,12 @@ class InstanceRankRuntime:
                 case FabricGenerationPhase.EXECUTABLE:
                     if readiness.generation is None:
                         raise InstanceRankError("daemon reported executable Fabric without a generation")
-                    plan = self.client.fabric_plan()
-                    if plan.generation != readiness.generation:
-                        raise InstanceRankError("daemon returned inconsistent executable Fabric generation facts")
                     request = None if self.registration is None else self.registration.observation
-                    self.observation = prepare_observation(plan, request, self.observation)
-                    self.fabric_plan = plan
+                    if request is not None:
+                        plan = self.client.fabric_plan()
+                        if plan.generation != readiness.generation:
+                            raise InstanceRankError("daemon returned inconsistent executable Fabric generation facts")
+                        self.observation = prepare_observation(plan, request, self.observation)
                     self.fabric_generation = readiness.generation
                     return readiness.generation
                 case None if readiness.fabric_control_failure is not None:

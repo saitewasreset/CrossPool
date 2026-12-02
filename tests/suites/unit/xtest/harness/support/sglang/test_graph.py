@@ -3,9 +3,9 @@ from pathlib import Path
 import pytest
 
 from xkit.serving.sglang.graph import SglangGraphMode
-from xpool.integrations.sglang.devkit import SglangGraphEvent
 from xpool.model import ModelId
 from xtest.harness.sglang.serving.attempt import ProbeRun
+from xtest.harness.sglang.serving.graph import GraphObservation
 from xtest.harness.sglang.serving.server import SglangServerResult
 from xtest.harness.support.config import TEST_MODEL_ID
 from xtest.harness.support.sglang.graph import assert_run_graph_evidence
@@ -33,7 +33,7 @@ def test_graph_proof_belongs_to_each_model_and_measured_request(
     settings = SglangGraphMode.DECODE_FULL.settings()
     model_ids = (TEST_MODEL_ID, ModelId("test/second-model"))
     results = []
-    events: list[SglangGraphEvent] = []
+    events: list[GraphObservation] = []
     for pid, model_id in enumerate(model_ids, start=1):
         results.append(
             SglangServerResult(
@@ -51,7 +51,12 @@ def test_graph_proof_belongs_to_each_model_and_measured_request(
         operations = ("capture", "execute") if pid == 1 else second_model_operations
         if "capture" in operations:
             events.extend(
-                SglangGraphEvent(
+                GraphObservation(
+                    run_id="test-run",
+                    producer=pid,
+                    event_sequence=len(events) + timestamp,
+                    template_sequence=1,
+                    execution_sequence=None,
                     pid=pid,
                     model_id=model_id,
                     time_ns=timestamp,
@@ -65,7 +70,12 @@ def test_graph_proof_belongs_to_each_model_and_measured_request(
             start = 110 if pid == 1 or inside_request else 210
             replays = (8,) if pid == 1 else second_model_replays
             events.extend(
-                SglangGraphEvent(
+                GraphObservation(
+                    run_id="test-run",
+                    producer=pid + rank * len(model_ids),
+                    event_sequence=index * 2 + offset,
+                    template_sequence=1,
+                    execution_sequence=index + 1,
                     pid=pid + rank * len(model_ids),
                     model_id=model_id,
                     time_ns=start + index * 2 + offset,

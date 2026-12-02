@@ -528,7 +528,9 @@ chunk/header CRC, exact metadata SHA-256 prefixes, Run/Producer membership and
 reserved bytes before deriving protocol facts. Typed structure and Routing
 attachment readers retain original identities and check artifact metadata and
 tensor shape/dtypes. Private semantic assertions own completeness, ordering and
-correspondence checks. Quality counters remain cumulative Source evidence;
+correspondence checks. Graph qualification resolves Model IDs from Instance
+Endpoint metadata and checks replay within each model's measured request window.
+Quality counters remain cumulative Source evidence;
 missing or uncertain totals are not replaced with zero.
 
 ## Test inventory, execution and retained verdicts

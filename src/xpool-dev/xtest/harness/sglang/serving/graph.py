@@ -5,12 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from xpool.model import ModelId
 from xtest.harness.support.native.timeline import read_sources
 
 
 class GraphObservation(TypedDict):
     """Derived test facts retaining original Event and Graph identities."""
 
+    model_id: ModelId
     run_id: str
     producer: int
     event_sequence: int
@@ -52,8 +54,10 @@ def read_graph_events(outdir: Path) -> list[GraphObservation]:
                 None,
             )
             assert event.data1 in (1, 2)
+            (model_id,) = {endpoint.model_id for endpoint in source.metadata.endpoints}
             events.append(
                 {
+                    "model_id": model_id,
                     "run_id": str(source.metadata.run_id),
                     "producer": source.metadata.producer_id,
                     "event_sequence": event.event_sequence,

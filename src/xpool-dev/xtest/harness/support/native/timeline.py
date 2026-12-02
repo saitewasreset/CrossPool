@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from xpool.model import ModelId
 
 
 class ObservedEvent(BaseModel):
@@ -112,6 +114,10 @@ class GraphTemplate(BaseModel):
     backend_class: str | None = None
 
 
+class Endpoint(BaseModel):
+    model_id: ModelId
+
+
 class Metadata(BaseModel):
     model_config = ConfigDict(extra="ignore")
     contract_version: Literal[7]
@@ -121,6 +127,7 @@ class Metadata(BaseModel):
     clock_domain_id: int
     process: Process
     producers: list[Producer]
+    endpoints: list[Endpoint] = Field(default_factory=list)
     graph_templates: list[GraphTemplate]
     generations: list[Generation]
 
