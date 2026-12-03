@@ -8,7 +8,7 @@
 
 #include <c10/util/Logging.h>
 
-#include <xpool/devkit/timeline/json.hpp>
+#include <xpool/devkit/timeline/artifactjson.hpp>
 #include <xpool/devkit/timeline/preparation.hpp>
 #include <xpool/utils/checked.hpp>
 
@@ -37,7 +37,6 @@ std::mutex owner_mutex;
 std::shared_ptr<AttachmentOwner> owner;
 RoutingEncoder routing_encoder = nullptr;
 
-void append_json(void *context, std::string_view text) { static_cast<std::string *>(context)->append(text); }
 class GraphJob final : public ArtifactJob {
 public:
   GraphJob(std::shared_ptr<AttachmentOwner> owner, GraphStructure structure, std::uint64_t sequence, bool lane,
@@ -46,26 +45,19 @@ public:
         lane_(lane), index_(index) {}
   BatchSource source() const noexcept override { return owner_->host->source(); }
   void write(RawWriter &writer) override {
-    auto bytes = std::string{};
-    detail::JsonOutput out{{&bytes, append_json}};
-    out.begin_source_document(source());
-    out.field("graph_owner", source().producer);
-    out.field("template_sequence", sequence_);
-    out.field("kind", lane_ ? "lane_service" : "primary");
-    out.field("index", index_);
-    out.text(",\"node_counts\":{");
-    out.items(structure_.node_counts, [&](const auto &node) {
-      const auto &[kind, count] = node;
-      out.quoted(std::to_string(static_cast<int>(kind)));
-      out.text(":");
-      out.number(count);
-    });
-    out.text("}");
-    out.field("binding_site_count", structure_.binding_site_count);
-    out.field("compute_branch_count", structure_.compute_branch_count);
-    out.field("delivery_branch_count", structure_.delivery_branch_count);
-    out.text("}\n");
-    out.finish();
+    auto document = detail::source_json(source());
+    document["graph_owner"] = source().producer;
+    document["template_sequence"] = sequence_;
+    document["kind"] = lane_ ? "lane_service" : "primary";
+    document["index"] = index_;
+    auto nodes = nlohmann::ordered_json::object();
+    for (const auto &[kind, count] : structure_.node_counts)
+      nodes[std::to_string(static_cast<int>(kind))] = count;
+    document["node_counts"] = std::move(nodes);
+    document["binding_site_count"] = structure_.binding_site_count;
+    document["compute_branch_count"] = structure_.compute_branch_count;
+    document["delivery_branch_count"] = structure_.delivery_branch_count;
+    const auto bytes = detail::dump_artifact(document, source().producer, "Graph structure", CollectionErrorCode::Io);
     const auto path = "graph/" + std::to_string(source().producer) + "." + std::to_string(sequence_) + ".json";
     writer.publish_attachment(path, std::as_bytes(std::span{bytes}), false, EvidenceClass::Graph);
     owner_->host->add_artifact(sequence_, "graph_structure", MetadataArtifactStatus::Published, path);
@@ -119,44 +111,8 @@ public:
     }
     // Payload publication and closing index outcomes are distinct. A failed
     // payload retains its explicit outcome; an unpublished index stays unknown.
-    auto index = std::string{};
-    detail::JsonOutput out{{&index, append_json}};
-    out.begin_source_document(source());
-    out.text(",\"complete\":true,\"attachments\":[");
-    for (std::size_t i = 0; i < records_.size(); ++i) {
-      const auto &record = records_[i];
-      if (i != 0)
-        out.text(",");
-      out.first_field("owner", source().producer);
-      out.field("sequence", record.sequence);
-      out.field("status", published ? "published" : "publish_failed");
-      out.field("path", published_path);
-      out.text(",\"tensor_keys\":[");
-      out.quoted("records." + std::to_string(i) + ".topk_ids");
-      out.text(",");
-      out.quoted("records." + std::to_string(i) + ".topk_weights");
-      out.text("]");
-      out.field("generation", record.generation);
-      out.field("instance_index", record.instance_index);
-      out.field("invocation_sequence", record.invocation_sequence);
-      out.field("lane_index", record.lane_index);
-      out.field("lease_sequence", record.lease_sequence);
-      out.field("layer_ordinal", record.layer_ordinal);
-      out.field("publisher", source().producer);
-      out.field("pe", record.pe);
-      out.field("clock_domain_id", record.clock_domain_id);
-      out.field("raw_publication_time_ns", record.raw_publication_time_ns);
-      out.text(",\"shape\":[");
-      out.number(record.topk_ids.size(0));
-      out.text(",");
-      out.number(record.topk_ids.size(1));
-      out.text("],\"dtypes\":[\"int32\",\"float32\"]}");
-    }
-    out.text("]}\n");
-    out.finish();
     try {
-      writer.publish_attachment("attachments." + std::to_string(source().producer) + ".json",
-                                std::as_bytes(std::span{index}), true);
+      detail::publish_routing_index(writer, source(), records_, published_path);
     } catch (const std::exception &secondary) {
       if (failure) {
         LOG(ERROR) << "xpool Routing closing index also failed: " << std::string_view{secondary.what()}.substr(0, 512);
@@ -174,6 +130,41 @@ private:
   std::vector<RoutingAttachment> records_;
 };
 } // namespace
+
+void detail::publish_routing_index(RawWriter &writer, const BatchSource &source,
+                                   std::span<const RoutingAttachment> records,
+                                   std::optional<std::string_view> published_path) {
+  using Json = nlohmann::ordered_json;
+  auto document = source_json(source);
+  document["complete"] = true;
+  auto entries = Json::array();
+  for (std::size_t index = 0; index < records.size(); ++index) {
+    const auto &record = records[index];
+    const auto key = "records." + std::to_string(index);
+    entries.push_back({{"owner", source.producer},
+                       {"sequence", record.sequence},
+                       {"status", published_path ? "published" : "publish_failed"},
+                       {"path", published_path ? Json(*published_path) : Json(nullptr)},
+                       {"tensor_keys", Json::array({key + ".topk_ids", key + ".topk_weights"})},
+                       {"generation", record.generation},
+                       {"instance_index", record.instance_index},
+                       {"invocation_sequence", record.invocation_sequence},
+                       {"lane_index", record.lane_index},
+                       {"lease_sequence", record.lease_sequence},
+                       {"layer_ordinal", record.layer_ordinal},
+                       {"publisher", source.producer},
+                       {"pe", static_cast<std::uint64_t>(record.pe)},
+                       {"clock_domain_id", record.clock_domain_id},
+                       {"raw_publication_time_ns", record.raw_publication_time_ns},
+                       {"shape", Json::array({static_cast<std::uint64_t>(record.topk_ids.size(0)),
+                                              static_cast<std::uint64_t>(record.topk_ids.size(1))})},
+                       {"dtypes", Json::array({"int32", "float32"})}});
+  }
+  document["attachments"] = std::move(entries);
+  const auto bytes = dump_artifact(document, source.producer, "Routing index", CollectionErrorCode::Io);
+  writer.publish_attachment("attachments." + std::to_string(source.producer) + ".json", std::as_bytes(std::span{bytes}),
+                            true);
+}
 
 void install_routing_encoder(RoutingEncoder encoder) { routing_encoder = encoder; }
 void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr<MetadataRegistry> device, int ordinal,

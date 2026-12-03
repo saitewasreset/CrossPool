@@ -23,8 +23,8 @@ Collector. Full capacity records explicit loss without changing production
 execution. Disabled observation installs no workers or Hook storage.
 
 Preparation admits actual layouts, alignment, Hook control, transfer buffers,
-IPC regions and complete Routing copy/serialization coexistence. The allocating
-owners retain those reservations through actual retirement. Unknown sizing,
+IPC regions and the coexistence of Routing tensor copies with Safetensors
+serialization. Allocating owners retain those reservations through actual retirement. Unknown sizing,
 overflow, inconsistent registration and insufficient budgets reject preparation.
 Graph-only and Routing-only observation do not require Transport IPC identity.
 
@@ -101,6 +101,12 @@ and `quality.<producer>.<revision>.json`. Graph structures live under `graph/`;
 Routing tensors under `routing/`, with `attachments.<producer>.json` supplying
 final outcomes. Artifact metadata registers relative paths.
 Only published attachment outcomes have usable paths.
+
+The native Writer and metadata registry serialize JSON with nlohmann/json.
+Temporary JSON objects and serialized strings use the default allocator outside
+the Host ledger. Metadata and quality documents still enforce their encoded
+byte limits, and each file is admitted against the disk ledger before publication.
+Invalid UTF-8 causes serialization to fail before that document is published.
 
 Sources spanning multiple class directories keep one chunk sequence space and
 count each Event once. Exact metadata and cumulative Source quality are copied

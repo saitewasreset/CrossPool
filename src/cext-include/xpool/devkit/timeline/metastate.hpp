@@ -6,7 +6,6 @@
 #include <mutex>
 #include <vector>
 
-#include <xpool/devkit/timeline/json.hpp>
 #include <xpool/devkit/timeline/metaregistry.hpp>
 
 /// \cond INTERNAL

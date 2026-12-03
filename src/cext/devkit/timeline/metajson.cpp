@@ -1,16 +1,19 @@
 #include <cstring>
 
+#include <xpool/devkit/timeline/artifactjson.hpp>
 #include <xpool/devkit/timeline/metastate.hpp>
 
 namespace xpool::devkit::timeline::detail {
 namespace {
 
-void process(JsonOutput &out, const ProcessIdentity &value) {
-  out.first_field("creation_id", value.creation_id);
-  out.field("pid", value.pid);
-  out.field("runtime_role", xpool::name(value.runtime_role));
-  out.text("}");
+using Json = nlohmann::ordered_json;
+
+Json process(const ProcessIdentity &value) {
+  return {{"creation_id", identity_string(value.creation_id)},
+          {"pid", value.pid},
+          {"runtime_role", xpool::name(value.runtime_role)}};
 }
+
 std::string_view capability(MetadataCapability value) {
   switch (value) {
   case MetadataCapability::Enabled:
@@ -37,35 +40,29 @@ std::string_view artifact_status(MetadataArtifactStatus value) {
   }
   return {};
 }
-void configuration(JsonOutput &out, const CollectionPolicy &policy) {
-  out.first_field("timeline", policy.unified);
+Json configuration(const CollectionPolicy &policy) {
   const auto &limits = policy.limits;
-  out.field("device_bytes", limits.device_bytes);
-  out.field("host_bytes", limits.host_bytes);
-  out.field("chunk_bytes", limits.chunk_bytes);
-  out.field("collection_interval_ms", limits.collection_interval_ms);
-  out.field("disk_bytes", limits.disk_bytes);
-  out.field("metadata_reserve_bytes", limits.metadata_reserve_bytes);
-  out.field("shutdown_wait_ms", limits.shutdown_wait_ms);
-  out.field("calibration_block_attempts", limits.calibration_block_attempts);
-  out.field("device_event_slot_capacity", limits.device_event_slot_capacity);
-  out.field("endpoint_capacity", limits.endpoint_capacity);
-  out.field("context_slot_capacity", limits.context_slot_capacity);
-  out.field("sampler_slot_capacity", limits.sampler_slot_capacity);
-  const auto observer = [&](std::string_view prefix, bool enabled) {
-    out.text(prefix);
-    out.first_field("enable", enabled);
-    out.text("}");
-  };
-  observer(",\"transport_observer\":", policy.observers.transport_observer.enable);
-  observer(",\"fabric_observer\":", policy.observers.fabric_observer.enable);
-  observer(",\"graph_observer\":", policy.observers.graph_observer.enable);
-  out.text(",\"ffn_routing_observer\":");
-  out.first_field("enable", policy.observers.ffn_routing_observer.enable);
-  out.field("record_capacity", policy.observers.ffn_routing_observer.record_capacity);
-  out.text("}");
-  out.field("explicit_transport_identity_consumer", policy.explicit_transport_identity_consumer);
-  out.text("}");
+  const auto &observers = policy.observers;
+  return {{"timeline", policy.unified},
+          {"device_bytes", limits.device_bytes},
+          {"host_bytes", limits.host_bytes},
+          {"chunk_bytes", limits.chunk_bytes},
+          {"collection_interval_ms", limits.collection_interval_ms},
+          {"disk_bytes", limits.disk_bytes},
+          {"metadata_reserve_bytes", limits.metadata_reserve_bytes},
+          {"shutdown_wait_ms", limits.shutdown_wait_ms},
+          {"calibration_block_attempts", limits.calibration_block_attempts},
+          {"device_event_slot_capacity", limits.device_event_slot_capacity},
+          {"endpoint_capacity", limits.endpoint_capacity},
+          {"context_slot_capacity", limits.context_slot_capacity},
+          {"sampler_slot_capacity", limits.sampler_slot_capacity},
+          {"transport_observer", {{"enable", observers.transport_observer.enable}}},
+          {"fabric_observer", {{"enable", observers.fabric_observer.enable}}},
+          {"graph_observer", {{"enable", observers.graph_observer.enable}}},
+          {"ffn_routing_observer",
+           {{"enable", observers.ffn_routing_observer.enable},
+            {"record_capacity", observers.ffn_routing_observer.record_capacity}}},
+          {"explicit_transport_identity_consumer", policy.explicit_transport_identity_consumer}};
 }
 
 } // namespace
@@ -76,126 +73,116 @@ std::span<const std::byte> MetadataState::render(std::uint64_t revision) {
   validate();
   rendered_revision = 0;
   document_size = 0;
-  auto out = JsonOutput{{this, [](void *context, std::string_view bytes) {
-                           auto &state = *static_cast<MetadataState *>(context);
-                           state.capacity(bytes.size() <= state.limits.document_bytes - state.document_size);
-                           std::memcpy(state.document + state.document_size, bytes.data(), bytes.size());
-                           state.document_size += bytes.size();
-                         }}};
-  const auto *own = producer(source.producer);
-  out.begin_source_document(source);
-  out.field("revision", revision);
-  out.text(",\"process\":");
-  process(out, own->process.process);
-  out.field("clock_domain_id", source.clock_domain_id);
-  out.text(",\"producers\":[");
-  out.items(producers, [&](const auto &entry) {
-    out.first_field("id", entry.source.producer);
-    out.field("source", entry.device ? "device" : "host");
-    out.text(",\"process\":");
-    process(out, entry.process.process);
-    out.field("process_creation_id", entry.process.process.creation_id);
-    out.field("clock_domain_id", entry.source.clock_domain_id);
-    out.text("}");
-  });
-  out.text("],\"generations\":[");
-  out.items(generations, [&](const auto &entry) {
-    out.first_field("id", entry.id);
-    out.field("fabric_generation", entry.production);
-    out.field("atnagent_count", entry.atn_count);
-    out.field("ffnagent_count", entry.ffn_count);
-    out.text(",\"model_topologies\":[");
-    out.items(entry.models, [&](const auto &model) {
-      out.first_field("atn_tp_size", model.tp);
-      out.field("atn_dp_size", model.dp);
+
+  // Start with the source identity and the registered producer inventory.
+  auto out = source_json(source);
+  out["revision"] = revision;
+  out["process"] = process(producer(source.producer)->process.process);
+  out["clock_domain_id"] = source.clock_domain_id;
+  auto producer_entries = Json::array();
+  for (const auto &entry : producers) {
+    producer_entries.push_back({{"id", entry.source.producer},
+                                {"source", entry.device ? "device" : "host"},
+                                {"process", process(entry.process.process)},
+                                {"process_creation_id", identity_string(entry.process.process.creation_id)},
+                                {"clock_domain_id", entry.source.clock_domain_id}});
+  }
+  out["producers"] = std::move(producer_entries);
+
+  // Project the generation layouts and the host/device clock facts.
+  auto generation_entries = Json::array();
+  for (const auto &entry : generations) {
+    auto topologies = Json::array();
+    auto models = Json::array();
+    for (const auto &model : entry.models) {
+      auto topology = Json{{"atn_tp_size", model.tp}, {"atn_dp_size", model.dp}};
       if (model.ffn_tp)
-        out.field("ffn_tp_size", *model.ffn_tp);
-      out.text("}");
-    });
-    out.text("],\"pe_members\":[");
-    out.items(entry.pe_members, [&](const auto &member) {
-      out.first_field("pe", member.pe);
-      out.field("host_producer", member.host_producer);
-      out.field("device_producer", member.device_producer);
-      out.text("}");
-    });
-    out.text("],\"scheduler\":");
-    out.quoted(entry.fifo ? "fifo" : "random");
-    out.text(",\"models\":[");
-    out.items(entry.models, [&](const auto &model) {
-      out.first_field("instance_index", model.instance_index);
-      out.field("model_id", model.model_id);
-      out.text("}");
-    });
-    out.text("]}");
-  });
-  out.text("],\"clock_domains\":[");
-  out.items(clocks, [&](const auto &entry) {
-    out.first_field("id", entry.id);
-    out.field("kind", entry.device ? "device_globaltimer" : "host_monotonic");
-    out.text(",\"unit\":\"ns\"");
-    if (entry.device) {
-      out.field("process_creation_id", entry.owner);
-      out.field("physical_device_uuid", entry.physical);
-      out.field("logical_device", entry.logical_device);
-      out.field("raw_epoch", entry.epoch);
-    } else {
-      out.field("host_creation_id", entry.owner);
+        topology["ffn_tp_size"] = *model.ffn_tp;
+      topologies.push_back(std::move(topology));
+      models.push_back({{"instance_index", model.instance_index}, {"model_id", model.model_id}});
     }
-    out.text("}");
-  });
-  out.text("],\"endpoints\":[");
-  out.items(endpoints, [&](const auto &entry) {
-    out.first_field("owner_producer", entry.owner);
-    out.field("endpoint_sequence", entry.sequence);
-    out.field("generation", entry.generation);
-    out.field("instance_index", entry.instance_index);
-    out.field("instance_rank", entry.rank);
-    out.field("model_id", entry.model_id);
-    out.text(",\"sites\":[{\"producer\":");
-    out.number(entry.instance_producer);
-    out.text(",\"site\":\"instance\"},{\"producer\":");
-    out.number(entry.owner);
-    out.text(",\"site\":\"atnagent\"}]");
+    auto members = Json::array();
+    for (const auto &member : entry.pe_members) {
+      members.push_back({{"pe", static_cast<std::uint64_t>(member.pe)},
+                         {"host_producer", member.host_producer},
+                         {"device_producer", member.device_producer}});
+    }
+    generation_entries.push_back({{"id", entry.id},
+                                  {"fabric_generation", entry.production},
+                                  {"atnagent_count", entry.atn_count},
+                                  {"ffnagent_count", entry.ffn_count},
+                                  {"model_topologies", std::move(topologies)},
+                                  {"pe_members", std::move(members)},
+                                  {"scheduler", entry.fifo ? "fifo" : "random"},
+                                  {"models", std::move(models)}});
+  }
+  out["generations"] = std::move(generation_entries);
+  auto clock_entries = Json::array();
+  for (const auto &entry : clocks) {
+    auto clock =
+        Json{{"id", entry.id}, {"kind", entry.device ? "device_globaltimer" : "host_monotonic"}, {"unit", "ns"}};
+    if (entry.device) {
+      clock["process_creation_id"] = identity_string(entry.owner);
+      clock["physical_device_uuid"] = entry.physical;
+      clock["logical_device"] = entry.logical_device;
+      clock["raw_epoch"] = entry.epoch;
+    } else {
+      clock["host_creation_id"] = identity_string(entry.owner);
+    }
+    clock_entries.push_back(std::move(clock));
+  }
+  out["clock_domains"] = std::move(clock_entries);
+
+  // Publish only the endpoint, template, and attachment fields in the contract.
+  auto endpoint_entries = Json::array();
+  for (const auto &entry : endpoints) {
+    auto endpoint = Json{{"owner_producer", entry.owner},
+                         {"endpoint_sequence", entry.sequence},
+                         {"generation", entry.generation},
+                         {"instance_index", entry.instance_index},
+                         {"instance_rank", entry.rank},
+                         {"model_id", entry.model_id},
+                         {"sites", Json::array({{{"producer", entry.instance_producer}, {"site", "instance"}},
+                                                {{"producer", entry.owner}, {"site", "atnagent"}}})}};
     if (entry.supersedes)
-      out.field("supersedes_endpoint_sequence", *entry.supersedes);
-    out.text("}");
-  });
-  out.text("],\"graph_templates\":[");
-  out.items(templates, [&](const auto &entry) {
-    out.first_field("owner_producer", entry.owner);
-    out.field("template_sequence", entry.sequence);
-    out.field("kind", entry.kind);
+      endpoint["supersedes_endpoint_sequence"] = *entry.supersedes;
+    endpoint_entries.push_back(std::move(endpoint));
+  }
+  out["endpoints"] = std::move(endpoint_entries);
+  auto template_entries = Json::array();
+  for (const auto &entry : templates) {
+    auto graph_template =
+        Json{{"owner_producer", entry.owner}, {"template_sequence", entry.sequence}, {"kind", entry.kind}};
     if (entry.has_backend)
-      out.field("backend_class", entry.backend);
+      graph_template["backend_class"] = entry.backend;
     if (entry.signature)
-      out.field("signature_index", *entry.signature);
+      graph_template["signature_index"] = *entry.signature;
     if (entry.lane)
-      out.field("lane_index", *entry.lane);
-    out.text(",\"compute_templates\":[");
-    out.items(entry.compute, [&](const auto child) { out.number(child); });
-    out.text("]}");
-  });
-  out.text("],\"artifacts\":[");
-  out.items(artifacts, [&](const auto &entry) {
-    out.first_field("id", entry.id);
-    out.field("kind", entry.kind);
-    out.field("status", artifact_status(entry.status));
-    out.field("path", entry.has_path ? std::optional<std::string_view>{entry.path} : std::nullopt);
-    out.text("}");
-  });
-  out.text("],\"capabilities\":{\"transport\":");
-  out.quoted(capability(capabilities.transport));
-  out.field("fabric", capability(capabilities.fabric));
-  out.field("graph", capability(capabilities.graph));
-  out.field("routing", capability(capabilities.routing));
-  out.field("calibration", capability(capabilities.calibration));
-  out.text("},\"configuration\":");
-  configuration(out, policy);
-  out.text("}\n");
-  const auto total = out.finish();
-  if (total != document_size)
-    invalid("xpool metadata serialization size disagrees with its bounded sink");
+      graph_template["lane_index"] = *entry.lane;
+    graph_template["compute_templates"] = entry.compute;
+    template_entries.push_back(std::move(graph_template));
+  }
+  out["graph_templates"] = std::move(template_entries);
+  auto artifact_entries = Json::array();
+  for (const auto &entry : artifacts) {
+    artifact_entries.push_back({{"id", entry.id},
+                                {"kind", entry.kind},
+                                {"status", artifact_status(entry.status)},
+                                {"path", entry.has_path ? Json(entry.path) : Json(nullptr)}});
+  }
+  out["artifacts"] = std::move(artifact_entries);
+  out["capabilities"] = {{"transport", capability(capabilities.transport)},
+                         {"fabric", capability(capabilities.fabric)},
+                         {"graph", capability(capabilities.graph)},
+                         {"routing", capability(capabilities.routing)},
+                         {"calibration", capability(capabilities.calibration)}};
+  out["configuration"] = configuration(policy);
+
+  // Commit the preview only after the complete document fits its admitted buffer.
+  const auto bytes = dump_artifact(out, source.producer, "metadata", CollectionErrorCode::MetadataUnavailable);
+  capacity(bytes.size() <= limits.document_bytes);
+  std::memcpy(document, bytes.data(), bytes.size());
+  document_size = bytes.size();
   rendered_revision = revision;
   return {document, document_size};
 }

@@ -17,7 +17,7 @@ namespace xpool::devkit::timeline {
 struct PolicyLimits {
   /// Process/Device allocation limit.
   std::uint64_t device_bytes;
-  /// Complete process collection allocation limit.
+  /// Process Host collection ledger limit. Temporary JSON serialization uses the default allocator.
   std::uint64_t host_bytes;
   /// Complete chunk size, including header.
   std::uint64_t chunk_bytes;

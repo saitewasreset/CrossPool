@@ -40,6 +40,7 @@ target_link_libraries(
   PRIVATE
     xpool_abi
     xpool_compiler_options
+    nlohmann_json::nlohmann_json
     Threads::Threads
     NVSHMEM::NVSHMEM
     ${TORCH_LIBRARIES}

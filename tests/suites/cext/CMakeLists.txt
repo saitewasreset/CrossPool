@@ -34,6 +34,7 @@ target_link_libraries(xpool_cext_header_compile
     NVSHMEM::NVSHMEM
     ${TORCH_LIBRARIES}
     Python3::Module
+    nlohmann_json::nlohmann_json
     CUDA::cudart
 )
 target_compile_features(xpool_cext_header_compile PRIVATE cxx_std_20)
@@ -77,6 +78,9 @@ foreach(XPOOL_CEXT_TEST_SOURCE IN LISTS XPOOL_CEXT_TEST_SOURCES)
       GTest::gtest_main
   )
   target_include_directories("${XPOOL_CEXT_TEST_TARGET}" PRIVATE "${XPOOL_CEXT_TEST_DIR}")
+  if(XPOOL_CEXT_TEST_STEM MATCHES "^devkit/(attachments|metaregistry|writer)_test$")
+    target_link_libraries("${XPOOL_CEXT_TEST_TARGET}" PRIVATE nlohmann_json::nlohmann_json)
+  endif()
   if(XPOOL_CEXT_TEST_STEM STREQUAL "fabric/execution_retirement_test")
     target_link_options("${XPOOL_CEXT_TEST_TARGET}" PRIVATE
       "LINKER:--wrap=cudaMalloc"

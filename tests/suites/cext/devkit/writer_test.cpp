@@ -4,9 +4,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <xpool/devkit/timeline/hostchannel.hpp>
 #include <xpool/devkit/timeline/routingevent.hpp>
@@ -89,7 +91,27 @@ TEST(TimelineWriterTest, RoutesMixedBatchesWithSharedIdentitiesAndExactPrefixAcc
     EXPECT_EQ(report.counters.post_commit_lost, fail_second ? 2 : 0);
     if (!fail_second) {
       writer.publish_quality(report);
-      EXPECT_EQ(read(graph / "quality.5.1.json"), read(routing / "quality.5.1.json"));
+      const auto bytes = read(graph / "quality.5.1.json");
+      ASSERT_FALSE(bytes.empty());
+      EXPECT_EQ(bytes.back(), '\n');
+      EXPECT_EQ(bytes, read(routing / "quality.5.1.json"));
+      const auto quality = nlohmann::json::parse(bytes);
+      EXPECT_EQ(quality.at("producer_id"), 5);
+      EXPECT_EQ(quality.at("counters").at("exported"), 3);
+      EXPECT_TRUE(quality.at("stop_reason").is_null());
+      EXPECT_TRUE(quality.at("pending").is_null());
+
+      auto stopped = report;
+      stopped.revision = 2;
+      stopped.stop_reason = timeline::StopReason::DiskQuota;
+      stopped.pending = 0;
+      stopped.counters.attachment_attempted = std::numeric_limits<std::uint64_t>::max();
+      writer.publish_quality(stopped);
+      const auto stopped_quality = nlohmann::json::parse(read(graph / "quality.5.2.json"));
+      EXPECT_EQ(stopped_quality.at("stop_reason"), "disk_quota");
+      EXPECT_EQ(stopped_quality.at("pending"), 0);
+      EXPECT_EQ(stopped_quality.at("counters").at("attachment_attempted").get<std::uint64_t>(),
+                std::numeric_limits<std::uint64_t>::max());
       const auto payload = std::string{"tensor"};
       writer.publish_attachment("routing/5.safetensors", std::as_bytes(std::span{payload}));
       EXPECT_EQ(read(routing / "routing/5.safetensors"), payload);

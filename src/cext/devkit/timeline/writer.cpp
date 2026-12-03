@@ -14,8 +14,8 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include <xpool/devkit/timeline/artifactjson.hpp>
 #include <xpool/devkit/timeline/identity.hpp>
-#include <xpool/devkit/timeline/json.hpp>
 
 namespace xpool::devkit::timeline {
 
@@ -275,55 +275,60 @@ void RawWriter::publish_quality(const QualitySnapshot &snapshot) {
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
                           "xpool quality publication needs matching increasing identities");
   }
-  detail::JsonOutput output;
-  output.begin_source_document(source_);
-  output.field("revision", snapshot.revision);
-  output.field("host_time_ns", snapshot.host_time_ns);
+  using Json = nlohmann::ordered_json;
+  constexpr auto quality_document_bytes = std::size_t{4096};
   constexpr auto collection_names = std::array{"active", "stopped", "closed"};
   constexpr auto export_names = std::array{"active", "failed", "closed"};
   constexpr auto stop_names =
       std::array{"disk_quota", "io_error", "metadata_unavailable", "identity_exhausted", "shutdown_deadline"};
   constexpr auto tail_names = std::array{"complete", "pending", "unknown"};
-  output.field("collection_state", collection_names.at(static_cast<std::size_t>(snapshot.collection_state)));
-  output.field("export_state", export_names.at(static_cast<std::size_t>(snapshot.export_state)));
-  const auto reason =
-      snapshot.stop_reason
-          ? std::optional<std::string_view>{stop_names.at(static_cast<std::size_t>(*snapshot.stop_reason))}
-          : std::nullopt;
-  output.field("stop_reason", reason);
-  output.field("last_attempted_sequence", snapshot.last_attempted_sequence);
-  output.text(",\"counters\":");
-  output.first_field("attempted", snapshot.counters.attempted);
-  output.field("committed", snapshot.counters.committed);
-  output.field("dropped_full", snapshot.counters.dropped_full);
-  output.field("abandoned", snapshot.counters.abandoned);
-  output.field("stale_token", snapshot.counters.stale_token);
-  output.field("duplicate_commit", snapshot.counters.duplicate_commit);
-  output.field("copied", snapshot.counters.copied);
-  output.field("exported", snapshot.counters.exported);
-  output.field("post_commit_lost", snapshot.counters.post_commit_lost);
-  output.field("attachment_attempted", snapshot.counters.attachment_attempted);
-  output.field("attachment_capacity_exhausted", snapshot.counters.attachment_capacity_exhausted);
-  output.field("attachment_payload_oversize", snapshot.counters.attachment_payload_oversize);
-  output.field("attachment_not_collected", snapshot.counters.attachment_not_collected);
-  output.field("attachment_publish_failed", snapshot.counters.attachment_publish_failed);
-  output.field("sample_attempted", snapshot.counters.sample_attempted);
-  output.field("sample_failed", snapshot.counters.sample_failed);
-  output.field("sample_skipped_busy", snapshot.counters.sample_skipped_busy);
-  output.field("context_unavailable", snapshot.counters.context_unavailable);
-  output.text("}");
-  output.field("pending", snapshot.pending);
-  output.field("tail", tail_names.at(static_cast<std::size_t>(snapshot.tail)));
-  output.field("counter_exhausted", snapshot.counter_exhausted);
-  output.field("exact_totals", snapshot.exact_totals);
-  output.text("}\n");
+
+  // Keep null values explicit when a stop reason or pending total is unknown.
+  auto output = detail::source_json(source_);
+  output["revision"] = snapshot.revision;
+  output["host_time_ns"] = snapshot.host_time_ns;
+  output["collection_state"] = collection_names.at(static_cast<std::size_t>(snapshot.collection_state));
+  output["export_state"] = export_names.at(static_cast<std::size_t>(snapshot.export_state));
+  output["stop_reason"] =
+      snapshot.stop_reason ? Json(stop_names.at(static_cast<std::size_t>(*snapshot.stop_reason))) : Json(nullptr);
+  output["last_attempted_sequence"] = snapshot.last_attempted_sequence;
+  const auto &counters = snapshot.counters;
+  output["counters"] = {{"attempted", counters.attempted},
+                        {"committed", counters.committed},
+                        {"dropped_full", counters.dropped_full},
+                        {"abandoned", counters.abandoned},
+                        {"stale_token", counters.stale_token},
+                        {"duplicate_commit", counters.duplicate_commit},
+                        {"copied", counters.copied},
+                        {"exported", counters.exported},
+                        {"post_commit_lost", counters.post_commit_lost},
+                        {"attachment_attempted", counters.attachment_attempted},
+                        {"attachment_capacity_exhausted", counters.attachment_capacity_exhausted},
+                        {"attachment_payload_oversize", counters.attachment_payload_oversize},
+                        {"attachment_not_collected", counters.attachment_not_collected},
+                        {"attachment_publish_failed", counters.attachment_publish_failed},
+                        {"sample_attempted", counters.sample_attempted},
+                        {"sample_failed", counters.sample_failed},
+                        {"sample_skipped_busy", counters.sample_skipped_busy},
+                        {"context_unavailable", counters.context_unavailable}};
+  output["pending"] = snapshot.pending ? Json(*snapshot.pending) : Json(nullptr);
+  output["tail"] = tail_names.at(static_cast<std::size_t>(snapshot.tail));
+  output["counter_exhausted"] = snapshot.counter_exhausted;
+  output["exact_totals"] = snapshot.exact_totals;
+
+  // Admit and publish the same complete byte sequence in every directory.
+  const auto bytes =
+      detail::dump_artifact(output, source_.producer, "quality", CollectionErrorCode::MetadataUnavailable);
+  if (bytes.size() > quality_document_bytes)
+    throw CollectionError(CollectionErrorCode::ResourceBudget, source_.producer,
+                          "xpool quality formatting capacity exceeded");
   for (auto directory = std::size_t{0}; directory < directories_.size(); ++directory) {
     begin_path("quality.", directory);
     append_number(source_.producer);
     final_path_ += '.';
     append_number(snapshot.revision);
     final_path_ += ".json";
-    publish_file(output.fixed_bytes(), DiskKind::Metadata);
+    publish_file(std::as_bytes(std::span{bytes}), DiskKind::Metadata);
   }
   quality_revision_ = snapshot.revision;
 }

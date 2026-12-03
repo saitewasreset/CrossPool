@@ -91,7 +91,7 @@ void record_routing_counts(std::uint64_t attempted, std::uint64_t full, std::uin
 [[noreturn]] void fail_routing_transfer(std::string_view operation, std::string_view cause);
 /// Admit independent Routing Device payload before CUDA allocation.
 MemoryBudget::Reservation admit_routing_device(std::size_t bytes);
-/// Admit complete Host copy/serialization coexistence before copying tensors.
+/// Admit Host tensor copy and Safetensors serialization coexistence before copying tensors.
 MemoryBudget::Reservation admit_routing_copy(std::size_t bytes);
 /// Record real Host Graph boundaries on its registered Source. The returned
 /// identity is reused by subsequent boundaries of that same call or template.
