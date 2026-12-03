@@ -37,16 +37,10 @@ std::string_view parse_error_name(ParseErrorCode code) noexcept {
     return "unsupported_version";
   case ParseErrorCode::InvalidLayout:
     return "invalid_layout";
-  case ParseErrorCode::HeaderChecksum:
-    return "header_checksum";
   case ParseErrorCode::InvalidLength:
     return "invalid_length";
   case ParseErrorCode::MetadataUnavailable:
     return "metadata_unavailable";
-  case ParseErrorCode::MetadataChecksum:
-    return "metadata_checksum";
-  case ParseErrorCode::PayloadChecksum:
-    return "payload_checksum";
   case ParseErrorCode::InvalidEvent:
     return "invalid_event";
   case ParseErrorCode::UnknownKind:

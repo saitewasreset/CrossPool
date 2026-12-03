@@ -11,9 +11,9 @@
 namespace xpool::devkit::timeline {
 
 /// Single supported artifact and observation IPC contract version.
-inline constexpr std::uint32_t kContractVersion = 7;
+inline constexpr std::uint32_t kContractVersion = 8;
 /// Eight literal raw chunk signature bytes, without a terminating NUL.
-inline constexpr auto kChunkMagic = std::string_view{"XPOOLC07"};
+inline constexpr auto kChunkMagic = std::string_view{"XPOOLC08"};
 
 /// Explicit wire identifiers; map production Hook enums independently.
 enum class EventKind : std::uint32_t {

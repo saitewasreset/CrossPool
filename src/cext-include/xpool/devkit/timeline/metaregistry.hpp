@@ -3,7 +3,6 @@
 /// \file xpool/devkit/timeline/metaregistry.hpp
 /// \brief Bounded typed timeline metadata definitions, serialization and coverage.
 
-#include <array>
 #include <memory>
 #include <optional>
 #include <span>
@@ -153,18 +152,17 @@ public:
   void add_compute_template(std::uint64_t owner, std::uint64_t parent, std::uint64_t child);
   /// Register a final Producer-scoped artifact declaration; repetition must
   /// preserve every field. Paths are relative to the Run and cannot escape it
-  /// or contain NUL. A published outcome requires its actual path/hash.
+  /// or contain NUL. A published outcome requires its actual path.
   /// \throws CollectionError on invalid facts, conflict, capacity or admission.
   void add_artifact(std::uint64_t id, std::string_view kind, MetadataArtifactStatus status,
-                    std::optional<std::string_view> path = std::nullopt,
-                    std::optional<std::array<std::byte, 32>> sha256 = std::nullopt);
+                    std::optional<std::string_view> path = std::nullopt);
   /// Serialize a complete validated document. The returned fixed scratch view
   /// expires at the next mutation/serialization; the caller retains this owner
   /// and serializes its cold lifecycle through consumption. Performs no I/O.
   /// \throws CollectionError for incomplete references or document capacity.
   std::span<const std::byte> document(std::uint64_t revision);
   /// Populate a fresh catalog during serialized Source preparation. On success
-  /// its coverage is bound and the first revision/hash prefix can register the
+  /// its coverage is bound and the first revision can register the
   /// channel. Discard the unpublished catalog if initialization fails.
   /// \throws CollectionError for invalid metadata, catalog, or capacity.
   BatchInfo initialize_catalog(std::shared_ptr<MetadataCatalog> catalog);

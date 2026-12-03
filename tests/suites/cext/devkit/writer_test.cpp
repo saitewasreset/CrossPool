@@ -35,9 +35,8 @@ TEST(TimelineWriterTest, RoutesMixedBatchesWithSharedIdentitiesAndExactPrefixAcc
     const auto source = timeline::BatchSource{.producer = 5, .clock_domain_id = 4};
     const auto catalog = timeline::MetadataCatalog::create(host, source, 4, 1024);
     const auto document = std::string{"{}\n"};
-    const auto metadata = catalog->append(1, std::as_bytes(std::span{document}));
+    catalog->append(1, std::as_bytes(std::span{document}));
     auto info = timeline::BatchInfo{.metadata_revision = 1};
-    std::copy_n(metadata.sha256.begin(), info.metadata_sha256_prefix.size(), info.metadata_sha256_prefix.begin());
     const auto channel = timeline::HostChannel::create(host, source, info, 4, 2, 4);
     auto writer = timeline::RawWriter{*catalog, graph, *host, disk};
     writer.register_directory(timeline::EvidenceClass::Graph, graph);

@@ -44,7 +44,7 @@ public:
   CollectionService &operator=(const CollectionService &) = delete;
   /// Admit and publish a complete Host source and its immutable metadata.
   /// After start, the supplied entry is immutable immediately on success. The
-  /// first revision/hash must agree; byte-only catalogs reject. Failed admission
+  /// first revision must agree; byte-only catalogs reject. Failed admission
   /// leaves the registry unchanged. Stop forbids subsequent publication.
   void add_host(std::shared_ptr<HostChannel> channel, std::shared_ptr<MetadataCatalog> metadata,
                 std::filesystem::path outdir, std::size_t chunk_bytes);

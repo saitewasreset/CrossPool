@@ -84,10 +84,10 @@ identities. Dense and non-Router participants declare Routing not_applicable.
 
 ## Serialized observations
 
-Raw publication uses XPOOLC07, 256-byte Events and immutable metadata/quality
-revisions. Reserved bytes 136–143 are zero and presence bit 8 is forbidden.
-Readers and participants reject unsupported artifact and IPC descriptor versions.
-The Native ABI and calibration algorithm versions are independent.
+Raw chunks start with a 104-byte header and contain 256-byte Events.
+Metadata and quality revisions are immutable. Reserved Event bytes 136–143 are
+zero and presence bit 8 is forbidden. Readers and participants reject
+unsupported artifact and IPC formats.
 The Writer publishes required metadata before referencing chunks and closes
 same-directory temporary files before atomic no-replace publication. Failed
 extents remain charged to the disk quota. Legacy getters, reconstructed Records,
@@ -99,8 +99,8 @@ outdir. Each directory contains `timeline.<run_uuid>/`, including
 `chunks/<producer>/<chunk_sequence>.xpool`, `metadata.<producer>.<revision>.json`
 and `quality.<producer>.<revision>.json`. Graph structures live under `graph/`;
 Routing tensors under `routing/`, with `attachments.<producer>.json` supplying
-final outcomes. Artifact metadata registers relative paths and SHA-256 hashes.
-Only published attachment outcomes have usable paths/hashes.
+final outcomes. Artifact metadata registers relative paths.
+Only published attachment outcomes have usable paths.
 
 Sources spanning multiple class directories keep one chunk sequence space and
 count each Event once. Exact metadata and cumulative Source quality are copied

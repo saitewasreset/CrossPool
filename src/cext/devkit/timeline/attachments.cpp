@@ -8,7 +8,6 @@
 
 #include <c10/util/Logging.h>
 
-#include <xpool/devkit/timeline/digest.hpp>
 #include <xpool/devkit/timeline/json.hpp>
 #include <xpool/devkit/timeline/preparation.hpp>
 #include <xpool/utils/checked.hpp>
@@ -69,8 +68,7 @@ public:
     out.finish();
     const auto path = "graph/" + std::to_string(source().producer) + "." + std::to_string(sequence_) + ".json";
     writer.publish_attachment(path, std::as_bytes(std::span{bytes}), false, EvidenceClass::Graph);
-    owner_->host->add_artifact(sequence_, "graph_structure", MetadataArtifactStatus::Published, path,
-                               sha256(std::as_bytes(std::span{bytes})));
+    owner_->host->add_artifact(sequence_, "graph_structure", MetadataArtifactStatus::Published, path);
     owner_->host->ensure_revision();
     writer.publish_pending_metadata();
   }
@@ -92,7 +90,6 @@ public:
   std::size_t routing_count() const noexcept override { return records_.size(); }
   void write(RawWriter &writer) override {
     const auto path = "routing/" + std::to_string(source().producer) + ".safetensors";
-    auto hash = std::array<std::byte, 32>{};
     auto published = false;
     auto failure = std::exception_ptr{};
     try {
@@ -101,17 +98,15 @@ public:
                               "Safetensors encoder is not installed");
       const auto bytes = routing_encoder(source(), records_);
       writer.publish_attachment(path, std::as_bytes(std::span{bytes}));
-      hash = sha256(std::as_bytes(std::span{bytes}));
       published = true;
     } catch (...) {
       failure = std::current_exception();
     }
     const auto published_path = published ? std::optional<std::string_view>{path} : std::nullopt;
-    const auto published_hash = published ? std::optional{hash} : std::nullopt;
     try {
       owner_->device->add_artifact(
           1, "routing", published ? MetadataArtifactStatus::Published : MetadataArtifactStatus::PublishFailed,
-          published_path, published_hash);
+          published_path);
       owner_->device->ensure_revision();
       writer.publish_pending_metadata();
     } catch (const std::exception &secondary) {
@@ -136,7 +131,6 @@ public:
       out.field("sequence", record.sequence);
       out.field("status", published ? "published" : "publish_failed");
       out.field("path", published_path);
-      out.field("sha256", published_hash);
       out.text(",\"tensor_keys\":[");
       out.quoted("records." + std::to_string(i) + ".topk_ids");
       out.text(",");

@@ -1,9 +1,9 @@
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
-#include <xpool/devkit/timeline/digest.hpp>
 #include <xpool/devkit/timeline/metaregistry.hpp>
 
 namespace timeline = xpool::devkit::timeline;
@@ -38,11 +38,10 @@ TEST(TimelineMetadataTest, FirstRevisionBindingRequiresCurrentExactBytes) {
   const auto bytes = metadata->document(1);
   const auto first = current->append(1, bytes);
   ASSERT_NO_THROW(metadata->bind_catalog(current));
-  EXPECT_EQ(first.sha256, timeline::sha256(bytes));
+  EXPECT_TRUE(std::ranges::equal(first.bytes, bytes));
   metadata->add_artifact(2, "routing", timeline::MetadataArtifactStatus::Missing);
   const auto next = metadata->ensure_revision();
   EXPECT_EQ(next.revision, 2U);
-  EXPECT_EQ(next.sha256, timeline::sha256(next.bytes));
 }
 
 TEST(TimelineMetadataTest, EndpointSerializationExcludesInternalArenaSuffixAndRetainsPairingChecks) {
@@ -73,7 +72,7 @@ TEST(TimelineMetadataTest, EndpointSerializationExcludesInternalArenaSuffixAndRe
   metadata->add_endpoint(2, 1, 1, 0, 0, "test/test-model", "0123456789abcdef", 3);
   const auto bytes = metadata->document(1);
   const auto text = std::string{reinterpret_cast<const char *>(bytes.data()), bytes.size()};
-  EXPECT_NE(text.find("\"contract_version\":7,"), text.npos);
+  EXPECT_NE(text.find("\"contract_version\":8,"), text.npos);
   EXPECT_EQ(text.find("arena_handle_suffix"), text.npos);
   EXPECT_NE(
       text.find(

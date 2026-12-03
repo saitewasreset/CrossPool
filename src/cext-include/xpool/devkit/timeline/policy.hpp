@@ -6,8 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
-#include <optional>
 
 #include <xpool/debug/options.hpp>
 #include <xpool/devkit/timeline/options.hpp>
@@ -56,8 +54,6 @@ struct CollectionPolicy {
   bool explicit_transport_identity_consumer;
   /// Fingerprint of the complete resolved debug config, including observers paths.
   std::array<std::byte, 32> configuration_fingerprint;
-  /// Native hash of Options.outdir, avoiding a retained unbudgeted path copy.
-  std::optional<std::array<std::byte, 32>> unified_outdir_fingerprint;
   /// Whether this process requires any observation resources.
   bool enabled() const noexcept;
   /// Transport evidence-class enablement.

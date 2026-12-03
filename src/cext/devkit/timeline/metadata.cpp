@@ -5,8 +5,6 @@
 #include <memory>
 #include <utility>
 
-#include <xpool/devkit/timeline/digest.hpp>
-
 namespace xpool::devkit::timeline {
 
 std::shared_ptr<MetadataCatalog> MetadataCatalog::create(std::shared_ptr<MemoryBudget> budget, BatchSource source,
@@ -66,7 +64,6 @@ MetadataRevision MetadataCatalog::append_owned(std::uint64_t revision, std::span
   auto &slot = slots_[count];
   slot.revision = revision;
   slot.size = bytes.size();
-  slot.sha256 = sha256(bytes);
   std::ranges::copy(bytes, payload_ + count * max_revision_bytes_);
   count_.store(count + 1, std::memory_order_release);
   return *at(count);
@@ -85,7 +82,7 @@ std::optional<MetadataRevision> MetadataCatalog::at(std::size_t index) const noe
   if (index >= size())
     return std::nullopt;
   const auto &slot = slots_[index];
-  return MetadataRevision{source_, slot.revision, slot.sha256, {payload_ + index * max_revision_bytes_, slot.size}};
+  return MetadataRevision{source_, slot.revision, {payload_ + index * max_revision_bytes_, slot.size}};
 }
 
 BatchInfo MetadataCatalog::resolve(std::span<const Event> copied) const {
@@ -97,9 +94,7 @@ BatchInfo MetadataCatalog::resolve(std::span<const Event> copied) const {
   const auto revision = *at(count - 1);
   if (coverage_.owner)
     coverage_.validate(coverage_.owner.get(), copied, revision.revision);
-  auto result = BatchInfo{.metadata_revision = revision.revision};
-  std::copy_n(revision.sha256.begin(), result.metadata_sha256_prefix.size(), result.metadata_sha256_prefix.begin());
-  return result;
+  return BatchInfo{.metadata_revision = revision.revision};
 }
 
 MetadataResolver MetadataCatalog::resolver() noexcept {
@@ -110,8 +105,7 @@ MetadataResolver MetadataCatalog::resolver() noexcept {
 
 void MetadataCatalog::require_registration(BatchSource source, const BatchInfo &initial) const {
   const auto first = at(0);
-  if (source != source_ || !first || initial.metadata_revision != first->revision ||
-      !std::equal(initial.metadata_sha256_prefix.begin(), initial.metadata_sha256_prefix.end(), first->sha256.begin()))
+  if (source != source_ || !first || initial.metadata_revision != first->revision)
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, source.producer,
                           "xpool channel registration disagrees with its immutable metadata catalog");
 }

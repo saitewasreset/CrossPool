@@ -25,18 +25,6 @@ void JsonOutput::value(const IdentityUuid &value) {
   text("\"");
 }
 
-void JsonOutput::value(const std::array<std::byte, 32> &value) {
-  constexpr auto digits = std::string_view{"0123456789abcdef"};
-  std::array<char, 66> encoded;
-  encoded.front() = encoded.back() = '"';
-  for (std::size_t i = 0; i < value.size(); ++i) {
-    const auto byte = std::to_integer<unsigned>(value[i]);
-    encoded[1 + 2 * i] = digits[byte >> 4];
-    encoded[2 + 2 * i] = digits[byte & 15];
-  }
-  text({encoded.data(), encoded.size()});
-}
-
 void JsonOutput::flush() {
   if (used_ > std::numeric_limits<std::size_t>::max() - total_)
     throw std::length_error("xpool snapshot JSON size overflows");

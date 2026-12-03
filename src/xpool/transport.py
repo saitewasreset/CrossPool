@@ -61,7 +61,7 @@ class TransportObservationRegion(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     version: int = Field(
-        strict=True, ge=7, le=7, description="Required Transport observation descriptor format version."
+        strict=True, ge=8, le=8, description="Required Transport observation descriptor format version."
     )
     owner_producer: int = Field(strict=True, ge=1, le=2**64 - 1, description="AtnAgent Device Producer.")
     endpoint_sequence: int = Field(strict=True, ge=1, le=2**64 - 1, description="Fresh Producer-local Endpoint.")

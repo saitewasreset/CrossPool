@@ -3,7 +3,6 @@
 /// \file xpool/devkit/timeline/metadata.hpp
 /// \brief Fixed-capacity immutable metadata revisions and post-copy resolution.
 
-#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -25,8 +24,6 @@ struct MetadataRevision {
   BatchSource source;
   /// Positive increasing document revision, starting at one.
   std::uint64_t revision;
-  /// SHA-256 of exact UTF-8 bytes including the final newline.
-  std::array<std::byte, 32> sha256;
   /// Exact validated document, retained in preallocated storage.
   std::span<const std::byte> bytes;
 };
@@ -85,14 +82,14 @@ public:
   std::size_t size() const noexcept { return count_.load(std::memory_order_acquire); }
   /// Immutable ordinal in that prefix, or no value when not yet published.
   std::optional<MetadataRevision> at(std::size_t index) const noexcept;
-  /// Latest complete revision observed after the copy, with its exact hash.
+  /// Latest complete revision observed after the copy.
   /// The registry's append-before-new-reference invariant ensures coverage.
   /// \throws CollectionError when no revision exists or source clocks disagree.
   BatchInfo resolve(std::span<const Event> copied) const;
   /// Allocation-free resolver borrowed by a retained collection owner.
   MetadataResolver resolver() noexcept;
   /// Check channel registration against this catalog's exact source and first
-  /// published revision/hash before installing either owner into service.
+  /// published revision before installing either owner into service.
   /// \throws CollectionError with metadata_unavailable on disagreement.
   void require_registration(BatchSource source, const BatchInfo &initial) const;
   /// Cold registration query; immutable after service starts.
@@ -111,7 +108,6 @@ private:
   struct Slot {
     std::uint64_t revision = 0;
     std::size_t size = 0;
-    std::array<std::byte, 32> sha256{};
   };
   const std::shared_ptr<MemoryBudget> budget_;
   const BatchSource source_;

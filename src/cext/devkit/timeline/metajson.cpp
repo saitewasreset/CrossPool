@@ -65,8 +65,6 @@ void configuration(JsonOutput &out, const CollectionPolicy &policy) {
   out.field("record_capacity", policy.observers.ffn_routing_observer.record_capacity);
   out.text("}");
   out.field("explicit_transport_identity_consumer", policy.explicit_transport_identity_consumer);
-  out.field("debug_configuration_sha256", policy.configuration_fingerprint);
-  out.field("unified_outdir_sha256", policy.unified_outdir_fingerprint);
   out.text("}");
 }
 
@@ -184,7 +182,6 @@ std::span<const std::byte> MetadataState::render(std::uint64_t revision) {
     out.field("kind", entry.kind);
     out.field("status", artifact_status(entry.status));
     out.field("path", entry.has_path ? std::optional<std::string_view>{entry.path} : std::nullopt);
-    out.field("sha256", entry.sha256);
     out.text("}");
   });
   out.text("],\"capabilities\":{\"transport\":");

@@ -90,7 +90,7 @@ class TimelineDebugConfig(BaseModel):
     outdir: Path | None = Field(default=None, description="Common unified artifact directory, resolved from cwd.")
     device_bytes: int = Field(default=8388608, gt=0, le=2**64 - 1, strict=True, description="Bytes per process/Device.")
     host_bytes: int = Field(default=33554432, gt=0, le=2**64 - 1, strict=True, description="Host bytes per process.")
-    chunk_bytes: int = Field(default=1048576, ge=384, le=1048576, strict=True, description="Complete chunk bytes.")
+    chunk_bytes: int = Field(default=1048576, ge=360, le=1048576, strict=True, description="Complete chunk bytes.")
     collection_interval_ms: int = Field(
         default=100, gt=0, le=2**63 - 1, strict=True, description="Background scan interval in milliseconds."
     )

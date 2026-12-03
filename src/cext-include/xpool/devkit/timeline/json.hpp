@@ -78,7 +78,6 @@ private:
   }
   void value(std::string_view s) { quoted(s); }
   void value(const std::array<std::byte, 16> &uuid);
-  void value(const std::array<std::byte, 32> &digest);
   template <typename T> void value(const std::optional<T> &v) {
     if (v)
       value(*v);

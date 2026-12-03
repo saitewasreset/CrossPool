@@ -138,7 +138,7 @@ def fabric_trace_report(
     for path in sorted(outdir.rglob("*.safetensors")):
         with safetensors.safe_open(path, framework="pt", device="cpu") as data:
             metadata = data.metadata()
-            assert metadata is not None and metadata["contract_version"] == "7"
+            assert metadata is not None and metadata["contract_version"] == "8"
             attachments = TypeAdapter(list[RoutingRecordEvidence]).validate_json(metadata["records"])
             for index, record in enumerate(attachments):
                 ids = data.get_tensor(f"records.{index}.topk_ids")

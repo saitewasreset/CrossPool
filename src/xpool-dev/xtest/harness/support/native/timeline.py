@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import struct
-import zlib
-from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -99,7 +97,7 @@ class QualityCounters(BaseModel):
 
 class Quality(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    contract_version: Literal[7]
+    contract_version: Literal[8]
     producer_id: int
     revision: int
     tail: Literal["complete", "pending", "unknown"]
@@ -120,7 +118,7 @@ class Endpoint(BaseModel):
 
 class Metadata(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    contract_version: Literal[7]
+    contract_version: Literal[8]
     run_id: UUID
     producer_id: int
     revision: int
@@ -133,7 +131,7 @@ class Metadata(BaseModel):
 
 
 class SourceEvidence(BaseModel):
-    """One source and its independently CRC/hash-checked immutable events."""
+    """One source and its validated immutable events."""
 
     root: Path
     metadata: Metadata
@@ -177,7 +175,7 @@ EVENT_FIELDS = {
 
 
 def read_sources(outdir: Path) -> list[SourceEvidence]:
-    """Verify complete chunks and exact metadata hashes before consuming facts."""
+    """Verify chunk layout and metadata identity before consuming facts."""
 
     sources: list[SourceEvidence] = []
     registrations: dict[tuple[Path, int], list[Path]] = {}
@@ -194,20 +192,16 @@ def read_sources(outdir: Path) -> list[SourceEvidence]:
         events: dict[int, tuple[bytes, ObservedEvent]] = {}
         for path in sorted((root / "chunks" / str(producer)).glob("*.xpool")):
             data = path.read_bytes()
-            assert data[:8] == b"XPOOLC07", path
-            assert struct.unpack_from("<HHH", data, 8) == (7, 128, 256), path
-            header = bytearray(data[:128])
-            checksum = struct.unpack_from("<I", header, 92)[0]
-            header[92:96] = bytes(4)
-            assert zlib.crc32(header) == checksum, path
+            assert len(data) >= 104 and data[:8] == b"XPOOLC08", path
+            assert struct.unpack_from("<HHHH", data, 8) == (8, 104, 256, 0), path
             source, _, revision, count = struct.unpack_from("<QQQQ", data, 16)
-            assert source == producer and len(data) == 128 + 256 * count, path
-            assert zlib.crc32(data[128:]) == struct.unpack_from("<I", data, 88)[0], path
-            raw_metadata = (root / f"metadata.{producer}.{revision}.json").read_bytes()
-            assert sha256(raw_metadata).digest()[:16] == data[112:128], path
-            current = Metadata.model_validate_json(raw_metadata)
-            assert current.producer_id == producer and current.run_id.bytes == data[96:112], path
-            for offset in range(128, len(data), 256):
+            payload_bytes = struct.unpack_from("<Q", data, 80)[0]
+            assert 1 <= count <= 4095 and payload_bytes == 256 * count, path
+            assert source == producer and len(data) == 104 + payload_bytes, path
+            current = Metadata.model_validate_json((root / f"metadata.{producer}.{revision}.json").read_bytes())
+            assert current.producer_id == producer and current.run_id.bytes == data[88:104], path
+            assert current.revision == revision, path
+            for offset in range(104, len(data), 256):
                 raw = data[offset : offset + 256]
                 record = ObservedEvent.model_validate(
                     {name: struct.unpack_from("<" + kind, raw, at)[0] for name, (at, kind) in EVENT_FIELDS.items()}

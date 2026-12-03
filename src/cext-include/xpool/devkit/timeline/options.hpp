@@ -22,7 +22,7 @@ struct Options {
   std::size_t device_bytes = 8388608;
   /// Process-wide Host collection byte limit across observers and readers.
   std::size_t host_bytes = 33554432;
-  /// Maximum complete chunk size including its 128-byte header.
+  /// Maximum complete chunk size including its header.
   std::size_t chunk_bytes = 1048576;
   /// Background collection cadence, in milliseconds.
   std::uint64_t collection_interval_ms = 100;

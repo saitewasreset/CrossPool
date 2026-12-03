@@ -204,7 +204,7 @@ void MetadataState::validate_events(std::span<const Event> events, std::uint64_t
       require(registered(entry, revision), "xpool Event artifact is absent from its selected metadata revision");
       if (event.kind == 550)
         require(entry->status == MetadataArtifactStatus::Published && entry->kind == "routing" && entry->has_path &&
-                    !entry->path.empty() && entry->sha256,
+                    !entry->path.empty(),
                 "xpool Routing Event artifact reference requires actual publication");
     }
     if (sample) {

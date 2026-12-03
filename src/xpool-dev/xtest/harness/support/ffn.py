@@ -86,7 +86,7 @@ def read_ffn_routing_records(
             if (
                 metadata is None
                 or set(metadata) != {"contract_version", "run_id", "producer_id", "records"}
-                or metadata["contract_version"] != "7"
+                or metadata["contract_version"] != "8"
             ):
                 raise AssertionError(f"Routing artifact metadata is invalid in {path}")
             producer = int(metadata["producer_id"])

@@ -3,7 +3,6 @@
 /// \file xpool/devkit/timeline/batch.hpp
 /// \brief Source-bound Host batches for a single collection lane and a single Writer.
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -17,8 +16,6 @@ namespace xpool::devkit::timeline {
 struct BatchInfo {
   /// Positive revision resolving all references in this batch.
   std::uint64_t metadata_revision = 0;
-  /// First 16 bytes of SHA-256 over the exact immutable metadata file.
-  std::array<std::byte, 16> metadata_sha256_prefix{};
   /// CLOCK_MONOTONIC beginning of the collection window, in nanoseconds.
   std::uint64_t host_window_begin_ns = 0;
   /// CLOCK_MONOTONIC end of the collection window, at least its beginning.
@@ -67,7 +64,7 @@ struct BatchOutcome {
 
 /// Immutable Writer input. Events and any derived Chunk remain valid only
 /// until release of the originating read token. Metadata must be published
-/// before a referencing file; this view preserves its exact revision/hash.
+/// before a referencing file; this view preserves its exact revision.
 struct BatchView {
   /// Registered source copied from the originating pool.
   BatchSource source{};

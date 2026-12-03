@@ -44,7 +44,7 @@ def test_routing_v7_preserves_tensor_bytes_and_attachment_identity(tmp_path: Pat
         metadata = data.metadata()
         assert metadata is not None
         assert set(metadata) == {"contract_version", "run_id", "producer_id", "records"}
-        assert metadata["contract_version"] == "7" and metadata["producer_id"] == "5"
+        assert metadata["contract_version"] == "8" and metadata["producer_id"] == "5"
         records = json.loads(metadata["records"])
         assert records[0]["sequence"] == 19
         assert records[0]["owner"] == 5

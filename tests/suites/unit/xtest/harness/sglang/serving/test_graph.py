@@ -1,7 +1,5 @@
-import hashlib
 import json
 import struct
-import zlib
 from pathlib import Path
 from uuid import UUID
 
@@ -14,7 +12,7 @@ TEST_MODEL_ID = ModelId("test/graph-model")
 def test_graph_reader_preserves_registered_template_and_execution(tmp_path: Path) -> None:
     metadata = json.dumps(
         {
-            "contract_version": 7,
+            "contract_version": 8,
             "run_id": "11111111-1111-4111-8111-111111111111",
             "producer_id": 3,
             "revision": 1,
@@ -33,14 +31,14 @@ def test_graph_reader_preserves_registered_template_and_execution(tmp_path: Path
     struct.pack_into("<QQQII", payload, 0, 19, 123, 2, 504, (1 << 3) | (1 << 4))
     struct.pack_into("<QQQ", payload, 64, 3, 1, 7)
     struct.pack_into("<QQ", payload, 216, 1, 1)
-    header = bytearray(128)
+    header = bytearray(104)
     struct.pack_into(
-        "<8sHHHHQQQQQQQQQII",
+        "<8sHHHHQQQQQQQQQ",
         header,
         0,
-        b"XPOOLC07",
-        7,
-        128,
+        b"XPOOLC08",
+        8,
+        104,
         256,
         0,
         3,
@@ -52,12 +50,8 @@ def test_graph_reader_preserves_registered_template_and_execution(tmp_path: Path
         0,
         0,
         256,
-        zlib.crc32(payload),
-        0,
     )
-    header[96:112] = UUID("11111111-1111-4111-8111-111111111111").bytes
-    header[112:128] = hashlib.sha256(metadata).digest()[:16]
-    struct.pack_into("<I", header, 92, zlib.crc32(header))
+    header[88:104] = UUID("11111111-1111-4111-8111-111111111111").bytes
     (chunks / "1.xpool").write_bytes(header + payload)
     [event] = read_graph_events(tmp_path)
     assert event["event"] == "execute_begin"

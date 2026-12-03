@@ -60,7 +60,6 @@ Chunk BatchView::chunk(std::uint64_t chunk_sequence) const {
           .host_window_begin_ns = info.host_window_begin_ns,
           .host_window_end_ns = info.host_window_end_ns,
           .run_id = source.run_id,
-          .metadata_sha256_prefix = info.metadata_sha256_prefix,
           .events = events};
 }
 

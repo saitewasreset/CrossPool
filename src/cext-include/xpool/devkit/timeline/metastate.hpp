@@ -73,7 +73,6 @@ struct MetadataArtifact {
   MetadataArtifactStatus status;
   std::pmr::string path;
   bool has_path;
-  std::optional<std::array<std::byte, 32>> sha256;
   std::uint64_t since = 0;
 };
 

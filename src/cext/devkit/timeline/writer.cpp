@@ -230,9 +230,8 @@ bool RawWriter::write_one(Collector &collector) {
   auto exported = std::uint64_t{0};
   try {
     auto batch = collector.view(*result.token);
-    const auto document = ensure_metadata(batch.info.metadata_revision);
-    if (batch.source != source_ || !std::equal(batch.info.metadata_sha256_prefix.begin(),
-                                               batch.info.metadata_sha256_prefix.end(), document.sha256.begin()))
+    ensure_metadata(batch.info.metadata_revision);
+    if (batch.source != source_)
       throw CollectionError(CollectionErrorCode::MetadataUnavailable, source_.producer,
                             "xpool chunk requires its exact published source metadata");
     metadata_stage = false;

@@ -70,7 +70,7 @@ class ObservationDeviceRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    version: int = Field(default=7, strict=True, ge=7, le=7)
+    version: int = Field(default=8, strict=True, ge=8, le=8)
     host_creation_id: UUID
     start_key: int = Field(strict=True, ge=1, le=2**64 - 1)
     policy_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -143,7 +143,7 @@ class ObservationPreparation(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    version: int = Field(default=7, strict=True, ge=7, le=7)
+    version: int = Field(default=8, strict=True, ge=8, le=8)
     run_id: UUID
     generation_ref: int = Field(strict=True, ge=1, le=2**64 - 1)
     participants: tuple[ObservationParticipant, ...] = Field(min_length=1, max_length=128)

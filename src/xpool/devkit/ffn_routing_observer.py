@@ -87,7 +87,7 @@ def encode_routing(
     return safetensors.torch.save(
         tensors,
         metadata={
-            "contract_version": "7",
+            "contract_version": "8",
             "run_id": run_id,
             "producer_id": str(producer_id),
             "records": json.dumps(records, separators=(",", ":")),

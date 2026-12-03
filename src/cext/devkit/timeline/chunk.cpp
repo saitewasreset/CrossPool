@@ -1,37 +1,17 @@
 #include <xpool/devkit/timeline/chunk.hpp>
 
 #include <algorithm>
-#include <array>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
+#include <xpool/devkit/timeline/contract.hpp>
 #include <xpool/devkit/timeline/detail/wire.hpp>
-#include <xpool/devkit/timeline/digest.hpp>
 #include <xpool/devkit/timeline/error.hpp>
 
 namespace xpool::devkit::timeline {
 
 namespace {
-
-constexpr auto crc_table = [] {
-  auto table = std::array<std::uint32_t, 256>{};
-  for (auto index = std::size_t{0}; index < table.size(); ++index) {
-    auto value = static_cast<std::uint32_t>(index);
-    for (auto bit = 0; bit < 8; ++bit)
-      value = (value >> 1) ^ ((value & 1U) != 0 ? std::uint32_t{0xedb88320} : std::uint32_t{0});
-    table[index] = value;
-  }
-  return table;
-}();
-
-std::uint32_t crc32(std::span<const std::byte> bytes) noexcept {
-  auto crc = std::numeric_limits<std::uint32_t>::max();
-  for (const auto byte : bytes)
-    crc = (crc >> 8) ^ crc_table[(crc ^ std::to_integer<std::uint32_t>(byte)) & 255U];
-  return ~crc;
-}
 
 bool overlaps(std::span<const std::byte> left, std::span<const std::byte> right) noexcept {
   if (left.empty() || right.empty())
@@ -90,16 +70,13 @@ std::span<const std::byte> Chunk::encode(std::span<std::byte> destination) const
   detail::write_integer(header, 64, chunk.host_window_begin_ns);
   detail::write_integer(header, 72, chunk.host_window_end_ns);
   detail::write_integer(header, 80, static_cast<std::uint64_t>(payload.size()));
-  detail::write_integer(header, 88, crc32(payload));
-  std::ranges::copy(chunk.run_id, header.begin() + 96);
-  std::ranges::copy(chunk.metadata_sha256_prefix, header.begin() + 112);
-  detail::write_integer(header, 92, crc32(header));
+  std::ranges::copy(chunk.run_id, header.begin() + 88);
   return output;
 }
 
 Chunk Chunk::decode(std::span<const std::byte> input, const ChunkMetadata &metadata, std::span<Event> destination,
                     std::optional<std::filesystem::path> path) {
-  // Header identity context becomes available only after its layout/CRC checks.
+  // Header identity context becomes available only after its layout checks.
   auto producer = std::uint64_t{0};
   const auto fail = [&](ParseErrorCode code, std::size_t offset, std::string_view reason,
                         std::optional<std::uint64_t> sequence = std::nullopt) {
@@ -119,12 +96,6 @@ Chunk Chunk::decode(std::span<const std::byte> input, const ChunkMetadata &metad
     fail(ParseErrorCode::InvalidLayout, 12, "invalid event size");
   if (detail::read_integer<std::uint16_t>(input, 14) != 0)
     fail(ParseErrorCode::InvalidLayout, 14, "unknown chunk flags");
-  auto header = std::array<std::byte, header_bytes>{};
-  std::ranges::copy(input.first(header_bytes), header.begin());
-  std::fill_n(header.begin() + 92, 4, std::byte{0});
-  if (crc32(header) != detail::read_integer<std::uint32_t>(input, 92))
-    fail(ParseErrorCode::HeaderChecksum, 92, "chunk header checksum mismatch");
-
   producer = detail::read_integer<std::uint64_t>(input, 16);
   const auto count = detail::read_integer<std::uint64_t>(input, 40);
   if (count == 0 || count > maximum_events)
@@ -146,17 +117,11 @@ Chunk Chunk::decode(std::span<const std::byte> input, const ChunkMetadata &metad
     fail(ParseErrorCode::InvalidLayout, 32, "invalid metadata revision");
   if (chunk.host_window_begin_ns > chunk.host_window_end_ns)
     fail(ParseErrorCode::InvalidLayout, 64, "reversed collection window");
-  std::copy_n(input.begin() + 96, chunk.run_id.size(), chunk.run_id.begin());
-  std::copy_n(input.begin() + 112, chunk.metadata_sha256_prefix.size(), chunk.metadata_sha256_prefix.begin());
-  if (metadata.bytes.empty() || metadata.producer_id != producer || metadata.revision != chunk.metadata_revision ||
+  std::copy_n(input.begin() + 88, chunk.run_id.size(), chunk.run_id.begin());
+  if (metadata.producer_id != producer || metadata.revision != chunk.metadata_revision ||
       metadata.run_id != chunk.run_id || metadata.clock_domain_id == 0)
     fail(ParseErrorCode::MetadataUnavailable, 32, "required metadata identity is unavailable");
-  const auto digest = sha256(metadata.bytes);
-  if (!std::equal(chunk.metadata_sha256_prefix.begin(), chunk.metadata_sha256_prefix.end(), digest.begin()))
-    fail(ParseErrorCode::MetadataChecksum, 112, "metadata byte hash mismatch");
   const auto payload = input.subspan(header_bytes);
-  if (crc32(payload) != detail::read_integer<std::uint32_t>(input, 88))
-    fail(ParseErrorCode::PayloadChecksum, 88, "chunk payload checksum mismatch");
 
   auto previous = std::uint64_t{0};
   for (auto index = std::size_t{0}; index < event_count; ++index) {
@@ -180,8 +145,8 @@ Chunk Chunk::decode(std::span<const std::byte> input, const ChunkMetadata &metad
     throw CollectionError(CollectionErrorCode::ResourceBudget, producer, "xpool decoded event capacity is insufficient",
                           path);
   const auto written = destination.first(event_count);
-  if (overlaps(std::as_bytes(written), input) || overlaps(std::as_bytes(written), metadata.bytes))
-    throw std::invalid_argument("xpool decoded event destination overlaps input or metadata");
+  if (overlaps(std::as_bytes(written), input))
+    throw std::invalid_argument("xpool decoded event destination overlaps input");
   for (auto index = std::size_t{0}; index < event_count; ++index)
     written[index] = Event::decode(
         payload.subspan(index * Event::encoded_bytes, Event::encoded_bytes).first<Event::encoded_bytes>());

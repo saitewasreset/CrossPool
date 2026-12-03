@@ -51,7 +51,7 @@ public:
   /// Copy at most one bounded batch from a matching Host source. Complete
   /// payload copies retire source slots before Writer publication. Full staging
   /// drains into explicit post-commit loss; no queue grows or waits for I/O.
-  /// With a resolver, freeze revision/hash after the copy completes. Otherwise
+  /// With a resolver, freeze revision after the copy completes. Otherwise
   /// info is an already validated immutable revision covering all source refs.
   /// \throws CollectionError for mismatched registration/metadata or copy state.
   std::size_t collect_host(HostBuffer &buffer, BatchInfo info, MetadataResolver resolver = {});

@@ -1,5 +1,5 @@
 #include <algorithm>
-#include <charconv>
+#include <array>
 #include <cstdio>
 #include <limits>
 #include <span>
@@ -411,22 +411,21 @@ void MetadataRegistry::add_compute_template(std::uint64_t owner, std::uint64_t p
   state.changed();
 }
 void MetadataRegistry::add_artifact(std::uint64_t id, std::string_view kind, MetadataArtifactStatus status,
-                                    std::optional<std::string_view> path,
-                                    std::optional<std::array<std::byte, 32>> hash) {
+                                    std::optional<std::string_view> path) {
   const auto lock = std::lock_guard{state_->mutex};
   auto &state = *state_;
   if (id == 0 || kind.empty() || (path && !run_relative_path(*path)) ||
-      (status == MetadataArtifactStatus::Published && (!path || !hash)))
+      (status == MetadataArtifactStatus::Published && !path))
     state.invalid("xpool metadata artifact requires valid identity, Run-relative file path and published outcome");
   if (const auto *previous = state.artifact(id)) {
     if (previous->kind != kind || previous->status != status || previous->has_path != path.has_value() ||
-        previous->path != path.value_or("") || previous->sha256 != hash)
+        previous->path != path.value_or(""))
       state.invalid("xpool metadata artifact definition cannot change");
     return;
   }
   state.capacity(state.artifacts.size() < state.limits.artifacts);
   state.artifacts.push_back({id, std::pmr::string{kind, &state.resource}, status,
-                             std::pmr::string{path.value_or(""), &state.resource}, path.has_value(), hash});
+                             std::pmr::string{path.value_or(""), &state.resource}, path.has_value()});
   state.changed();
 }
 
@@ -465,9 +464,7 @@ BatchInfo MetadataRegistry::initialize_catalog(std::shared_ptr<MetadataCatalog> 
     state_->invalid("xpool metadata initialization requires a catalog for the same Source");
   const auto first = catalog->append(1, document(1));
   bind_catalog(std::move(catalog));
-  auto info = BatchInfo{.metadata_revision = first.revision};
-  std::copy_n(first.sha256.begin(), info.metadata_sha256_prefix.size(), info.metadata_sha256_prefix.begin());
-  return info;
+  return BatchInfo{.metadata_revision = first.revision};
 }
 void MetadataRegistry::bind_catalog(std::shared_ptr<MetadataCatalog> catalog) {
   const auto lock = std::lock_guard{state_->mutex};
