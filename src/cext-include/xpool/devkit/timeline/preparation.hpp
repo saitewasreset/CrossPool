@@ -80,6 +80,8 @@ public:
   /// their charges until process retirement, even after the active view clears.
   ProcessBudgets fabric_budgets(std::size_t complete_device_bytes, std::uint64_t producer,
                                 std::size_t resident_host_bytes, std::size_t resident_device_bytes);
+  /// Borrow the common Device ledger for the process clock sampler.
+  ProcessBudgets sampling_budgets(std::uint64_t producer);
   /// Prepare one pool for the actual local Device Producer, without CUDA.
   /// Disabled shared identity returns null. Equal retries reuse the pool;
   /// changed Source, ordinal or allocation ownership reject. Demand includes

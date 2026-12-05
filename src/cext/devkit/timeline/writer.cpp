@@ -42,7 +42,7 @@ RawWriter::RawWriter(const MetadataCatalog &catalog, std::filesystem::path outdi
       outdir.native().size() > 4096 || chunk_bytes < Chunk::required_bytes(1) || chunk_bytes > Chunk::maximum_bytes) {
     throw CollectionError(CollectionErrorCode::ResourceBudget, source_.producer, "xpool raw Writer sizing is invalid");
   }
-  directories_.reserve(4);
+  directories_.reserve(class_count);
   directories_.emplace_back(outdir.lexically_normal().native());
   final_path_.reserve(directories_.front().size() + 128);
   temporary_path_.reserve(directories_.front().size() + 132);
@@ -78,10 +78,11 @@ void RawWriter::register_directory(EvidenceClass kind, const std::filesystem::pa
 }
 
 std::size_t RawWriter::event_directory(const Event &event) const {
-  const auto kind = event.kind < 200   ? EvidenceClass::Transport
-                    : event.kind < 500 ? EvidenceClass::Fabric
-                    : event.kind < 550 ? EvidenceClass::Graph
-                                       : EvidenceClass::Routing;
+  const auto kind = event.kind < 200    ? EvidenceClass::Transport
+                    : event.kind < 500  ? EvidenceClass::Fabric
+                    : event.kind < 550  ? EvidenceClass::Graph
+                    : event.kind == 550 ? EvidenceClass::Routing
+                                        : EvidenceClass::Calibration;
   return class_directories_[static_cast<std::size_t>(kind)];
 }
 

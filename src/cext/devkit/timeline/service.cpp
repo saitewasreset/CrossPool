@@ -95,6 +95,20 @@ void CollectionService::add_host(std::shared_ptr<HostChannel> channel, std::shar
   const auto initial = channel->info();
   add({std::move(channel), {}, std::move(metadata), {}}, initial, std::move(outdir), chunk_bytes);
 }
+void CollectionService::add_clock_sampler(std::shared_ptr<ClockSampler> sampler, const std::filesystem::path &outdir) {
+  const auto lock = std::lock_guard{lifecycle_};
+  require_preparation();
+  for (auto &entry : std::span{entries_}.first(source_count_.load(std::memory_order_acquire))) {
+    if (entry.host && entry.collector().source() == sampler->source() && !entry.sampler) {
+      entry.writer->register_directory(EvidenceClass::Calibration, outdir);
+      entry.sampler = std::move(sampler);
+      return;
+    }
+  }
+  throw CollectionError(CollectionErrorCode::MetadataUnavailable, sampler->source().producer,
+                        "sampling requires one registered Host Source");
+}
+
 void CollectionService::add_device(std::shared_ptr<DeviceChannel> channel, BatchInfo initial,
                                    std::shared_ptr<MetadataCatalog> metadata, std::filesystem::path outdir,
                                    std::size_t chunk_bytes) {
@@ -242,6 +256,7 @@ void CollectionService::stop() noexcept {
   stop_unlocked();
 }
 void CollectionService::stop_unlocked() noexcept {
+  aborting_.store(true, std::memory_order_release);
   stopping_.store(true, std::memory_order_release);
   for (auto &entry : std::span{entries_}.first(source_count_.load(std::memory_order_acquire))) {
     if (entry.host)
@@ -329,12 +344,21 @@ void CollectionService::collect() {
           else
             entry.device->stop();
         }
+        bool host_done = retired;
+        if (entry.sampler) {
+          const auto aborted = aborting_.load(std::memory_order_acquire) || collector.stop_requested();
+          host_done = entry.sampler->tick(*entry.host, cadence_, retired, aborted,
+                                          close_deadline_.load(std::memory_order_acquire)) &&
+                      retired && entry.sampler->retire_device();
+          if (host_done)
+            entry.host->buffer().stop();
+        }
         if (entry.device) {
           entry.device->tick(retired, entry.metadata->resolver());
         } else {
           const auto copied =
               collector.collect_host(entry.host->buffer(), entry.host->info(), entry.metadata->resolver());
-          if (retired && copied == 0)
+          if (host_done && copied == 0)
             collector.seal_source(entry.host->buffer().quiescent_counts());
         }
       } catch (const CollectionError &error) {
@@ -349,7 +373,8 @@ void CollectionService::collect() {
                 "xpool collection operation raised an unknown exception");
         collector.fail(StopReason::MetadataUnavailable);
       }
-      in_flight = in_flight || (entry.device && entry.device->in_flight());
+      in_flight =
+          in_flight || (entry.device && entry.device->in_flight()) || (entry.sampler && entry.sampler->pending());
       complete = complete && collector.source_closed() && (!entry.device || entry.device->retired());
     }
     if (complete) {
@@ -450,13 +475,21 @@ void CollectionService::write() {
     wait_tick(cadence_);
   }
 }
-void CollectionService::begin_retirement(bool producer_retired) {
-  // The lifecycle owner serializes registration and both retirement calls.
-  stop();
-  if (producer_retired) {
-    const auto publication = std::lock_guard{wait_mutex_};
-    producers_retired_.store(true, std::memory_order_release);
+void CollectionService::begin_retirement(bool producer_retired, ClockSampler::Clock::time_point deadline) {
+  const auto publication = std::lock_guard{wait_mutex_};
+  if (!producer_retired) {
+    stop_unlocked();
+    return;
   }
+  stopping_.store(true, std::memory_order_release);
+  close_deadline_.store(std::min(deadline, close_deadline_.load()), std::memory_order_release);
+  for (auto &entry : std::span{entries_}.first(source_count_.load(std::memory_order_acquire))) {
+    if (entry.device)
+      entry.device->stop();
+    else if (!entry.sampler)
+      entry.host->buffer().stop();
+  }
+  producers_retired_.store(true, std::memory_order_release);
   condition_.notify_all();
 }
 
@@ -469,7 +502,7 @@ bool CollectionService::retire_sources(std::chrono::steady_clock::time_point pro
     return collection_done_.load(std::memory_order_acquire);
   if (collection_done_.load(std::memory_order_acquire))
     return true;
-  begin_retirement(producer_retired);
+  begin_retirement(producer_retired, deadline);
   if (!started_)
     return source_count_.load(std::memory_order_acquire) == 0;
   auto waiting = std::unique_lock{wait_mutex_};
@@ -495,7 +528,7 @@ bool CollectionService::shutdown(std::chrono::steady_clock::time_point productio
     return joined();
   if (joined())
     return true;
-  begin_retirement(producer_retired);
+  begin_retirement(producer_retired, deadline);
   if (!started_)
     return source_count_.load(std::memory_order_acquire) == 0;
   for (;;) {

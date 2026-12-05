@@ -169,7 +169,8 @@ void detail::publish_routing_index(RawWriter &writer, const BatchSource &source,
 void install_routing_encoder(RoutingEncoder encoder) { routing_encoder = encoder; }
 void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr<MetadataRegistry> device, int ordinal,
                          std::uint64_t generation, std::string_view graph_outdir, std::string_view routing_outdir,
-                         xpool::devkit::ffn_routing_observer::MemoryDemand routing_demand) {
+                         xpool::devkit::ffn_routing_observer::MemoryDemand routing_demand,
+                         std::string_view calibration_outdir) {
   const auto lock = std::lock_guard{owner_mutex};
   if (owner) {
     if (owner->host != host || owner->device != device)
@@ -187,7 +188,8 @@ void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr
                                device->capabilities().routing == MetadataCapability::Enabled;
   const auto metadata_only =
       policy->routing_events() && role == xpool::RuntimeRole::FfnAgent && !routing_enabled && !graph_enabled;
-  if (!graph_enabled && !routing_enabled && !metadata_only)
+  const auto calibration_enabled = policy->unified && host->capabilities().calibration == MetadataCapability::Enabled;
+  if (!graph_enabled && !routing_enabled && !metadata_only && !calibration_enabled)
     return;
   auto current =
       make_budgeted_shared<AttachmentOwner>(budgets->host, MemoryKind::Control, host->source().producer, *budgets);
@@ -199,15 +201,30 @@ void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr
     current->device_channel = shared->channel;
     current->borrowed = true;
   }
-  if (graph_enabled || metadata_only) {
+  if (graph_enabled || metadata_only || calibration_enabled) {
     const auto catalog = MetadataCatalog::create(budgets->host, host->source());
     const auto info = host->initialize_catalog(catalog);
     current->host_channel = HostChannel::create(budgets->host, host->source(), info, 256, 4, 256);
-    current->service->add_host(current->host_channel, catalog,
-                               run_directory(metadata_only ? routing_outdir : graph_outdir, host->source()),
-                               policy->limits.chunk_bytes);
-    current->service->register_directory(host->source(), metadata_only ? EvidenceClass::Routing : EvidenceClass::Graph,
-                                         run_directory(metadata_only ? routing_outdir : graph_outdir, host->source()));
+    const auto raw_path = run_directory(calibration_enabled ? calibration_outdir
+                                        : metadata_only     ? routing_outdir
+                                                            : graph_outdir,
+                                        host->source());
+    if (calibration_enabled && calibration_outdir.empty())
+      throw CollectionError(CollectionErrorCode::MetadataUnavailable, host->source().producer,
+                            "clock sampling requires the unified output directory");
+    std::shared_ptr<ClockSampler> sampler;
+    if (calibration_enabled) {
+      const auto sampling = preparation.sampling_budgets(host->source().producer);
+      sampler = make_budgeted_shared<ClockSampler>(sampling.host, MemoryKind::Control, host->source().producer,
+                                                   sampling.host, sampling.device, host->source(),
+                                                   device->source().clock_domain_id, ordinal);
+    }
+    current->service->add_host(current->host_channel, catalog, raw_path, policy->limits.chunk_bytes);
+    if (sampler)
+      current->service->add_clock_sampler(std::move(sampler), raw_path);
+    if (graph_enabled || metadata_only)
+      current->service->register_directory(host->source(),
+                                           metadata_only ? EvidenceClass::Routing : EvidenceClass::Graph, raw_path);
   }
   if (routing_enabled) {
     if (routing_demand.device_bytes == 0 || routing_demand.host_bytes == 0)
