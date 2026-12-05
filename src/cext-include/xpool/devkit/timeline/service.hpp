@@ -18,6 +18,7 @@
 #include <pthread.h>
 
 #include <xpool/devkit/timeline/artifact.hpp>
+#include <xpool/devkit/timeline/clocksampler.hpp>
 #include <xpool/devkit/timeline/devicechannel.hpp>
 #include <xpool/devkit/timeline/hostchannel.hpp>
 #include <xpool/devkit/timeline/writer.hpp>
@@ -48,6 +49,8 @@ public:
   /// leaves the registry unchanged. Stop forbids subsequent publication.
   void add_host(std::shared_ptr<HostChannel> channel, std::shared_ptr<MetadataCatalog> metadata,
                 std::filesystem::path outdir, std::size_t chunk_bytes);
+  /// Attach a cold sampler to its already registered Host Source.
+  void add_clock_sampler(std::shared_ptr<ClockSampler> sampler, const std::filesystem::path &outdir);
   /// Register a prepared Device channel under the same rules. A running service
   /// activates a cold channel only after Writer admission, before
   /// publishing it to workers. Production binding/lifetime remain runtime-owned.
@@ -130,6 +133,7 @@ private:
     std::shared_ptr<MetadataCatalog> metadata;
     std::shared_ptr<RawWriter> writer;
     bool finished = false;
+    std::shared_ptr<ClockSampler> sampler{};
     Collector &collector() const noexcept { return host ? host->collector() : device->collector(); }
   };
   struct Launch {
@@ -140,7 +144,7 @@ private:
   void require_registration() const;
   void require_preparation() const;
   void stop_unlocked() noexcept;
-  void begin_retirement(bool producer_retired);
+  void begin_retirement(bool producer_retired, ClockSampler::Clock::time_point deadline);
   void collect();
   void write();
   void wait_tick(std::chrono::milliseconds period);
@@ -172,6 +176,8 @@ private:
   std::shared_ptr<CollectionService> retained_;
   bool started_ = false;
   std::atomic<bool> stopping_{false};
+  std::atomic<bool> aborting_{false};
+  std::atomic<ClockSampler::Clock::time_point> close_deadline_{ClockSampler::Clock::time_point::max()};
   std::atomic<bool> producers_retired_{false};
   std::atomic<bool> collection_done_{false};
   std::atomic<bool> joined_{false};

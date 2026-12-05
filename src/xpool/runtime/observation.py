@@ -81,6 +81,8 @@ def source_capabilities(
     """Declare only classes applicable to the actual process and placed layers."""
 
     capabilities = timeline.MetadataCapabilities()
+    if policy.unified:
+        capabilities.calibration = timeline.MetadataCapability.enabled
     if not policy.transport_events:
         capabilities.transport = timeline.MetadataCapability.disabled
     if not policy.fabric_events:
@@ -204,9 +206,10 @@ class ObservationRuntime:
             self.device_metadata,
             self.request.logical_device,
             self.generation,
-            str(config.graph_observer.outdir) if config.graph_observer.outdir is not None else "",
-            str(config.ffn_routing_observer.outdir) if config.ffn_routing_observer.outdir is not None else "",
+            str(config.timeline.outdir) if policy.unified else str(config.graph_observer.outdir or ""),
+            str(config.timeline.outdir) if policy.unified else str(config.ffn_routing_observer.outdir or ""),
             routing_demand,
+            str(config.timeline.outdir) if policy.unified else "",
         )
         self.attachments_prepared = True
 

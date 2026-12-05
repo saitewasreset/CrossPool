@@ -26,10 +26,12 @@ std::filesystem::path run_directory(std::string_view outdir, const BatchSource &
 
 /// Collection directory selected by the actual Event or attachment class.
 enum class EvidenceClass : std::size_t {
-  Transport, ///< Transport protocol boundaries and anomalies.
-  Fabric,    ///< Fabric protocol boundaries.
-  Graph,     ///< Graph activity and installed structures.
-  Routing,   ///< Routing publication and tensors.
+  Transport,   ///< Transport protocol boundaries and anomalies.
+  Fabric,      ///< Fabric protocol boundaries.
+  Graph,       ///< Graph activity and installed structures.
+  Routing,     ///< Routing publication and tensors.
+  Calibration, ///< Paired clock sampling outcomes.
+  Count,       ///< Number of registered evidence classes.
 };
 
 /// One registered Producer's serial Writer. Run directories are owned by this
@@ -89,9 +91,10 @@ private:
   BudgetMemoryResource path_resource_;
   std::mutex directory_mutex_;
   std::pmr::vector<std::pmr::string> directories_;
-  std::array<std::size_t, 4> class_directories_{};
-  std::array<bool, 4> class_registered_{};
-  std::array<std::uint64_t, 4> directory_metadata_{};
+  static constexpr auto class_count = static_cast<std::size_t>(EvidenceClass::Count);
+  std::array<std::size_t, class_count> class_directories_{};
+  std::array<bool, class_count> class_registered_{};
+  std::array<std::uint64_t, class_count> directory_metadata_{};
   std::pmr::string final_path_;
   std::pmr::string temporary_path_;
   std::byte *scratch_ = nullptr;

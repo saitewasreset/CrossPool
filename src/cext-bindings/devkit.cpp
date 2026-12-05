@@ -66,10 +66,17 @@ void bind_devkit(py::module_ &module) {
             "Submit an actual Host Graph boundary without file I/O.");
   graph.def("finish_attachments", &timeline::finish_attachments, py::arg("producers_retired"),
             "Join attachments after actual runtime retirement.", py::call_guard<py::gil_scoped_release>());
+  py::class_<xpool::devkit::ffn_routing_observer::MemoryDemand>(routing, "MemoryDemand",
+                                                                "Complete Routing Device and Host coexistence demand.")
+      .def(py::init<>())
+      .def_readonly("device_bytes", &xpool::devkit::ffn_routing_observer::MemoryDemand::device_bytes,
+                    "Actual Device allocation requirement.")
+      .def_readonly("host_bytes", &xpool::devkit::ffn_routing_observer::MemoryDemand::host_bytes,
+                    "Complete retained copy and serialization coexistence requirement.");
   graph.def("prepare_attachments", &timeline::prepare_attachments, py::arg("host"), py::arg("device"),
             py::arg("ordinal"), py::arg("generation"), py::arg("graph_outdir"), py::arg("routing_outdir"),
-            py::arg("routing_demand"), "Prepare registered attachment Sources before collection.",
-            py::call_guard<py::gil_scoped_release>());
+            py::arg("routing_demand"), py::arg("calibration_outdir") = "",
+            "Prepare registered attachment Sources before collection.", py::call_guard<py::gil_scoped_release>());
   routing.def("collect_drained", &xpool::devkit::ffn_routing_observer::collect_drained,
               "Queue Routing payload after proven producer drain.", py::call_guard<py::gil_scoped_release>());
   fabric.def(
@@ -97,13 +104,6 @@ void bind_devkit(py::module_ &module) {
   fabric.def("allocation_bytes", &xpool::devkit::fabric_observer::allocation_bytes, py::arg("instance_count"),
              py::arg("executor_lane_count"), "Return the optional process-local Fabric Observer allocation size.");
 
-  py::class_<xpool::devkit::ffn_routing_observer::MemoryDemand>(routing, "MemoryDemand",
-                                                                "Complete Routing Device and Host coexistence demand.")
-      .def(py::init<>())
-      .def_readonly("device_bytes", &xpool::devkit::ffn_routing_observer::MemoryDemand::device_bytes,
-                    "Actual Device allocation requirement.")
-      .def_readonly("host_bytes", &xpool::devkit::ffn_routing_observer::MemoryDemand::host_bytes,
-                    "Complete retained copy and serialization coexistence requirement.");
   routing.def("memory_demand", &xpool::devkit::ffn_routing_observer::memory_demand, py::arg("projection"),
               py::arg("ffnagent_index"),
               "Compute complete allocation demand from the actual placed projection; no CUDA.");

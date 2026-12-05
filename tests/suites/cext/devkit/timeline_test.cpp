@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <xpool/devkit/timeline/chunk.hpp>
+#include <xpool/devkit/timeline/clocksampler.hpp>
 #include <xpool/devkit/timeline/devicechannel.hpp>
 #include <xpool/devkit/timeline/error.hpp>
 #include <xpool/devkit/timeline/hostchannel.hpp>
@@ -624,4 +625,18 @@ TEST(TimelineWireTest, RoutingRetainsIdentityAndLeaseAcrossCapacityOutcomes) {
     EXPECT_EQ(event.data2, 0);
     EXPECT_EQ(event.data0, static_cast<std::uint64_t>(state));
   }
+}
+
+TEST(ClockScheduleTest, BusyTicksDoNotSubmitOrCatchUp) {
+  using Schedule = xpool::devkit::timeline::ClockSchedule;
+  using Decision = Schedule::Decision;
+  using namespace std::chrono_literals;
+  const auto start = Schedule::Clock::time_point{};
+  auto schedule = Schedule{};
+  EXPECT_EQ(schedule.periodic(start, 100ms, false), Decision::Submit);
+  EXPECT_EQ(schedule.periodic(start + 99ms, 100ms, true), Decision::Wait);
+  EXPECT_EQ(schedule.periodic(start + 100ms, 100ms, true), Decision::SkipBusy);
+  EXPECT_EQ(schedule.periodic(start + 101ms, 100ms, false), Decision::Wait);
+  EXPECT_EQ(schedule.periodic(start + 500ms, 100ms, false), Decision::Submit);
+  EXPECT_EQ(schedule.periodic(start + 501ms, 100ms, false), Decision::Wait);
 }

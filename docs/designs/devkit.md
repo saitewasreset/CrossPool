@@ -118,11 +118,31 @@ input-relative paths and one Routing attachment root. List the files and closing
 index entries in the input manifest. Graph paths resolve relative to
 the Graph Run directory. Conversion outputs use a separate directory and quota.
 
-Unified mode remains rejected until Dynamic Context, calibration and complete
-four-class association providers are connected. Independent evidence remains
-valid with explicit disabled, not_applicable and unavailable capabilities.
+Unified mode remains gated on the complete association providers. Calibration
+uses the observed process's Host Source and the common Collector and Writer.
+Independent observation does not install a clock sampler.
 [Tooling](tooling.md#shared-serving-lifecycle) owns test-input validation and
 semantic qualification assertions.
+
+## Paired clock sampling
+
+A sampler belongs to a process-local Device clock domain. Its dedicated
+nonblocking CUDA Stream orders the Device global timer read, pinned Host
+readback and completion event. The Collector reads CLOCK_MONOTONIC before
+submission and after confirming completion. Scheduling and completion delays
+stay within the observed window. The sampler uses the configured collection
+cadence and permits one outstanding attempt. Busy ticks increment a diagnostic
+without consuming attempt numbers.
+
+Initialization, runtime and normal finalization share a sequence. An outstanding
+attempt times out after one second or at the earlier shutdown deadline. Late
+completion permits retirement of the storage and its budget charge. It does
+not replace the recorded failure. Normal shutdown processes a final sample
+before sealing the Host Source when the common deadline permits it. A raw clock
+regression stops further attempts in that Epoch.
+
+The Writer publishes sampling outcomes through the shared artifact and quota
+path. Attempt counters are independent of Event admission and export.
 
 Serving numerical qualification captures distributions through SGLang's public
 generation API. Shared sampler recording and replay belong to

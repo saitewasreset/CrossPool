@@ -148,6 +148,17 @@ std::optional<ProcessBudgets> ProcessPreparation::budgets() {
   return acquire();
 }
 
+ProcessBudgets ProcessPreparation::sampling_budgets(std::uint64_t producer) {
+  const auto lock = std::lock_guard{mutex_};
+  if (!policy_ || !policy_->unified)
+    throw CollectionError(CollectionErrorCode::MetadataUnavailable, producer,
+                          "clock sampling requires unified collection");
+  (void)acquire();
+  if (!device_)
+    device_ = make_budgeted_shared<MemoryBudget>(host_, MemoryKind::Control, producer, policy_->limits.device_bytes);
+  return {host_, disk_, device_};
+}
+
 ProcessBudgets ProcessPreparation::fabric_budgets(std::size_t complete_device_bytes, std::uint64_t producer,
                                                   std::size_t resident_host_bytes, std::size_t resident_device_bytes) {
   const auto lock = std::lock_guard{mutex_};

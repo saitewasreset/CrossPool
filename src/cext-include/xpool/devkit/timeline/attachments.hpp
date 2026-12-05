@@ -64,7 +64,8 @@ void install_routing_encoder(RoutingEncoder encoder);
 /// from resolved configuration. Existing Fabric Device storage is borrowed.
 void prepare_attachments(std::shared_ptr<MetadataRegistry> host, std::shared_ptr<MetadataRegistry> device, int ordinal,
                          std::uint64_t generation, std::string_view graph_outdir, std::string_view routing_outdir,
-                         xpool::devkit::ffn_routing_observer::MemoryDemand routing_demand);
+                         xpool::devkit::ffn_routing_observer::MemoryDemand routing_demand,
+                         std::string_view calibration_outdir = {});
 /// Construct inventory containers on the actual process Host ledger.
 GraphStructure make_graph_structure();
 /// Register an actual installed template and queue its immutable inventory.
