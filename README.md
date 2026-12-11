@@ -69,9 +69,11 @@ for request flow and readiness.
 The native extension is built through uv and scikit-build-core, which obtains
 suitable CMake and Ninja versions when needed. The system CUDA Toolkit provides
 the native compiler and CCCL. CUDA bindings, Torch, SGLang, and the NVIDIA
-NVSHMEM runtime are direct project dependencies. uv uses the interpreter pinned
-in `.python-version` with managed Python downloads enabled. NVSHMEM runs through
-the native C++/CUDA implementation; Python NVSHMEM bindings are not required.
+NVSHMEM runtime are direct project dependencies. CMake uses an installed
+nlohmann/json 3.12.0 package or downloads and verifies the pinned release during
+configuration. uv uses the interpreter pinned in `.python-version` with managed
+Python downloads enabled. NVSHMEM runs through the native C++/CUDA implementation;
+Python NVSHMEM bindings are not required.
 
 ## Quick Start
 

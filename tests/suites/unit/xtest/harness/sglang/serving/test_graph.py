@@ -1,36 +1,63 @@
-from __future__ import annotations
-
 import json
+import struct
 from pathlib import Path
+from uuid import UUID
 
-import pytest
-from pydantic import TypeAdapter, ValidationError
-
-from xpool.integrations.sglang.devkit import SglangGraphEvent
+from xpool.model import ModelId
 from xtest.harness.sglang.serving.graph import read_graph_events
-from xtest.harness.support.config import TEST_MODEL_ID
+
+TEST_MODEL_ID = ModelId("test/graph-model")
 
 
-@pytest.mark.parametrize("pid", [7, "invalid"])
-def test_graph_reader_validates_fields_and_preserves_order_and_extensions(tmp_path: Path, pid: int | str) -> None:
-    """Read producer-shaped JSONL records without closing the event-name domain."""
-
-    event: SglangGraphEvent = {
-        "pid": 7,
-        "model_id": TEST_MODEL_ID,
-        "time_ns": 100,
-        "forward_phase": "decode",
-        "backend_class": "FullCudaGraphBackend",
-        "event": "diagnostic",
-    }
-    external = {**event, "pid": pid, "extension": {"enabled": True}}
-    (tmp_path / "xpool.graph-observer.2.jsonl").write_text(
-        json.dumps({**external, "model_id": str(TEST_MODEL_ID)}) + "\n\n", encoding="utf-8"
+def test_graph_reader_preserves_registered_template_and_execution(tmp_path: Path) -> None:
+    metadata = json.dumps(
+        {
+            "contract_version": 8,
+            "run_id": "11111111-1111-4111-8111-111111111111",
+            "producer_id": 3,
+            "revision": 1,
+            "clock_domain_id": 2,
+            "process": {"pid": 101, "runtime_role": "instance"},
+            "producers": [{"id": 3, "source": "host"}],
+            "generations": [],
+            "endpoints": [{"model_id": str(TEST_MODEL_ID)}],
+            "graph_templates": [{"owner_producer": 3, "template_sequence": 1, "backend_class": "FixtureBackend"}],
+        }
+    ).encode()
+    (tmp_path / "metadata.3.1.json").write_bytes(metadata)
+    chunks = tmp_path / "chunks/3"
+    chunks.mkdir(parents=True)
+    payload = bytearray(256)
+    struct.pack_into("<QQQII", payload, 0, 19, 123, 2, 504, (1 << 3) | (1 << 4))
+    struct.pack_into("<QQQ", payload, 64, 3, 1, 7)
+    struct.pack_into("<QQ", payload, 216, 1, 1)
+    header = bytearray(104)
+    struct.pack_into(
+        "<8sHHHHQQQQQQQQQ",
+        header,
+        0,
+        b"XPOOLC08",
+        8,
+        104,
+        256,
+        0,
+        3,
+        1,
+        1,
+        1,
+        19,
+        19,
+        0,
+        0,
+        256,
     )
-    (tmp_path / "xpool.graph-observer.1.jsonl").write_bytes(TypeAdapter(SglangGraphEvent).dump_json(event) + b"\n")
-
-    if isinstance(pid, str):
-        with pytest.raises(ValidationError, match="pid"):
-            read_graph_events(tmp_path)
-    else:
-        assert read_graph_events(tmp_path) == [event, external]
+    header[88:104] = UUID("11111111-1111-4111-8111-111111111111").bytes
+    (chunks / "1.xpool").write_bytes(header + payload)
+    [event] = read_graph_events(tmp_path)
+    assert event["event"] == "execute_begin"
+    assert event["template_sequence"] == 1
+    assert event["execution_sequence"] == 7
+    assert event["event_sequence"] == 19
+    assert event["backend_class"] == "FixtureBackend"
+    assert event["time_ns"] == 123
+    assert event["model_id"] == TEST_MODEL_ID

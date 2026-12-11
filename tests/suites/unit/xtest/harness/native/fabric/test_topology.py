@@ -5,6 +5,7 @@ from multiprocessing.connection import Connection
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from uuid import uuid4
 
 import pytest
 import torch
@@ -12,6 +13,7 @@ import torch
 from xpool.fabric import FABRIC_UID_HEX_LENGTH, FabricPlan, FabricUid
 from xpool.native import RuntimeRole
 from xpool.native.ffn import ForwardMode, LayerKind
+from xpool.observation import ObservationParticipant
 from xtest.harness.native.fabric import participant, topology
 from xtest.harness.native.fabric.protocol import (
     FabricParticipantCommand,
@@ -63,6 +65,7 @@ def test_participant_stops_before_plan_or_retains_owner_after_plan(
         layer_kind=LayerKind.DENSE,
         hidden_size=16,
         intermediate_size=32,
+        observation_outdir=Path("/unused-observation"),
     )
     sent: list[object] = []
 
@@ -80,14 +83,26 @@ def test_participant_stops_before_plan_or_retains_owner_after_plan(
             instance_count=1,
             execution_kind=LayerKind.DENSE,
             payload_dtype=torch.bfloat16,
-        )
+        ).model_copy(update={"observation": SimpleNamespace(run_id=uuid4())})
 
     def join(*args: object) -> None:
         raise RuntimeError("join failed")
 
     def retain(seconds: float) -> None:
-        assert not sent
+        assert len(sent) == 1 and isinstance(sent[0], ObservationParticipant)
         raise OwnerRetained
+
+    monkeypatch.setattr(
+        torch.cuda, "get_device_properties", lambda device: SimpleNamespace(uuid="44444444-4444-4444-8444-444444444444")
+    )
+    monkeypatch.setattr(participant.timeline, "configure_policy", lambda *args: None)
+    monkeypatch.setattr(participant.timeline, "prepare_budgets", lambda: SimpleNamespace(host=None))
+    monkeypatch.setattr(participant.timeline, "read_policy", lambda: object())
+    monkeypatch.setattr(participant, "source_capabilities", lambda *args: SimpleNamespace())
+    monkeypatch.setattr(participant, "source_metadata", lambda *args: None)
+    monkeypatch.setattr(participant.xpool.native.devkit.fabric_observer, "prepare", lambda *args: None)
+    monkeypatch.setattr(participant.xpool.native.devkit.graph_observer, "prepare_attachments", lambda *args: None)
+    monkeypatch.setattr(participant.xpool.native.devkit.ffn_routing_observer, "memory_demand", lambda *args: None)
 
     monkeypatch.setattr(torch.cuda, "set_device", lambda device: None)
     monkeypatch.setattr(participant.xpool.native, "initialize", lambda *args: None)
@@ -102,7 +117,8 @@ def test_participant_stops_before_plan_or_retains_owner_after_plan(
             participant.run_fabric_participant(connection, spec)
     else:
         participant.run_fabric_participant(connection, spec)
-        assert sent == [FabricParticipantStopped()]
+        assert isinstance(sent[0], ObservationParticipant)
+        assert sent[1:] == [FabricParticipantStopped()]
 
 
 @pytest.mark.parametrize("failure", ("partial_dispatch", "unconfirmed_exit"))

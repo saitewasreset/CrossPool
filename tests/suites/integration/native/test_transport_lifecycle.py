@@ -33,6 +33,12 @@ def isolated_transport_preactivation_retirement() -> None:
     finally:
         xpool.native.transport.destroy_arenas([arena])
 
+    # Once the Arena is destroyed, both operations must reject the old lifetime.
+    with pytest.raises(RuntimeError, match="unavailable after arena destruction"):
+        xpool.native.transport.drain_async()
+    with pytest.raises(RuntimeError, match="unavailable after arena destruction"):
+        xpool.native.transport.drain_pending()
+
 
 @xtest.requirements(device_count=1)
 def test_transport_preactivation_retirement(tmp_path: Path) -> None:

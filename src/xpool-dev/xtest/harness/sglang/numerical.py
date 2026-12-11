@@ -38,7 +38,7 @@ from xtest.harness.support.ffn import (
     generate_ffn_hidden_states,
     read_ffn_routing_records,
 )
-from xtest.harness.support.native.observer import read_fabric_observer_snapshots
+from xtest.harness.support.native.timeline import read_sources
 from xtest.harness.support.wait import remaining_seconds
 
 FFN_NUMERICAL_HARNESS_RESERVE_SECONDS = 120.0
@@ -301,14 +301,23 @@ def read_execution_capacities(directory: Path, generation: FabricGenerationId) -
     """Read the actual selected Capacity, requiring agreement across FFN TP ranks."""
 
     capacities: dict[tuple[int, int, int], int] = {}
-    for snapshot in read_fabric_observer_snapshots(directory):
-        if snapshot["generation"] != generation.format() or snapshot["dropped"]:
+    for source in read_sources(directory):
+        if source.metadata.process.runtime_role != "ffnagent":
+            continue
+        compute_events = [event for event in source.events if event.kind == 404]
+        if not compute_events:
+            continue
+        quality = source.quality
+        if (
+            {item.fabric_generation for item in source.metadata.generations} != {generation.format()}
+            or quality is None
+            or quality.counters.dropped_full
+            or quality.counters.post_commit_lost
+        ):
             raise AssertionError("production returned dropped or unrelated Fabric records")
-        for record in snapshot["records"]:
-            if record["kind"] != "ffnagent":
-                continue
-            key = (record["instance_index"], record["invocation_sequence"], record["layer_ordinal"])
-            capacity = record["facts"]["payload_row_capacity"]
+        for event in compute_events:
+            key = (event.instance_index, event.invocation_sequence, event.layer_ordinal)
+            capacity = event.payload_row_capacity
             if key in capacities and capacities[key] != capacity:
                 raise AssertionError(f"FFN TP ranks disagree on execution Capacity for {key}")
             capacities[key] = capacity

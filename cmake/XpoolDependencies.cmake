@@ -85,6 +85,20 @@ set_target_properties(NVSHMEM::NVSHMEM PROPERTIES
 )
 
 include(FetchContent)
+find_package(nlohmann_json 3.12.0 EXACT CONFIG QUIET)
+if(NOT nlohmann_json_FOUND)
+  set(JSON_BuildTests OFF)
+  set(JSON_Install OFF)
+  FetchContent_Declare(
+    nlohmann_json
+    SYSTEM
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  )
+  FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
 if(XPOOL_BUILD_CEXT_TESTS)
   find_package(GTest CONFIG QUIET)
   if(NOT GTest_FOUND)

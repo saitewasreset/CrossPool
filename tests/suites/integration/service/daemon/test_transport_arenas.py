@@ -10,6 +10,7 @@ import xpool.service.daemon.registration
 from xpool.config import XpoolConfig
 from xpool.fabric import FabricDeploymentPlan
 from xpool.service.wire import ProcessRef
+from xpool.transport import TransportArenaHandle, TransportObservationRegion
 from xtest.harness.support.config import TEST_MODEL_ID, reset_global_config, synthetic_config
 from xtest.harness.support.service.daemon import (
     activate_fabric_world,
@@ -305,6 +306,28 @@ def test_daemon_returns_rank_local_attention_atnagent_transport_arena_for_instan
     assert rank1.status_code == HTTPStatus.OK
     assert rank0.json() == instance_transport_arena(rank=0)
     assert rank1.json() == instance_transport_arena(rank=1)
+
+
+def test_daemon_returns_transport_observation_region_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = create_app(synthetic_config())
+
+    # Supply a lease directly to exercise the HTTP response serializer.
+    region = TransportObservationRegion(
+        version=8,
+        owner_producer=1,
+        endpoint_sequence=2,
+        generation=3,
+        allocation_bytes=4096,
+        handle="01" * 64,
+    )
+    handle = TransportArenaHandle(handle="00" * 64, observation_region=region)
+    monkeypatch.setattr(
+        type(app.state.control_plane), "acquire_instance_transport_arena", lambda *args, **kwargs: handle
+    )
+
+    response = request(app, "POST", instance_transport_arena_acquire_path(str(TEST_MODEL_ID), 0), json=process_ref())
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == {"handle": handle.handle, "observation_region": region.model_dump(mode="json")}
 
 
 def test_daemon_rejects_atnagent_transport_arena_with_wrong_rank_device() -> None:

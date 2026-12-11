@@ -104,11 +104,8 @@ def runtime_environment(
             "XPOOL_DEBUG_GRAPH_OBSERVER_OUTDIR": str(observer_outdir),
             "XPOOL_DEBUG_TRANSPORT_OBSERVER_ENABLE": "1",
             "XPOOL_DEBUG_TRANSPORT_OBSERVER_OUTDIR": str(observer_outdir),
-            "XPOOL_DEBUG_TRANSPORT_OBSERVER_RECORD_CAPACITY": "32768",
             "XPOOL_DEBUG_FABRIC_OBSERVER_ENABLE": "1",
             "XPOOL_DEBUG_FABRIC_OBSERVER_OUTDIR": str(observer_outdir),
-            # The Coordinator and first FfnAgent share one Fabric trace buffer.
-            "XPOOL_DEBUG_FABRIC_OBSERVER_RECORD_CAPACITY": "65536",
         }
     )
     return environment
