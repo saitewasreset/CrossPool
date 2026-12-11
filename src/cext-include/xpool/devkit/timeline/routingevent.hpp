@@ -14,6 +14,11 @@ enum class RoutingAttachmentState : std::uint32_t {
   CapacityExhausted = 3,
   PayloadOversize = 4,
 };
+/// Check the bounded tensor shape before multiplying rows by TopK.
+XPOOL_HOST_DEVICE_FN constexpr bool routing_payload_fits(std::uint64_t rows, std::uint64_t topk, std::size_t capacity) {
+  return rows != 0 && topk != 0 && rows <= capacity / topk;
+}
+
 /// Assemble facts at the actual RoutingMetadataPublished Hook. Attachment
 /// identity is allocated separately before this call; no Event is reserved here.
 XPOOL_HOST_DEVICE_FN inline Event make_routing_event(BatchSource source, std::uint64_t generation, std::int32_t pe,

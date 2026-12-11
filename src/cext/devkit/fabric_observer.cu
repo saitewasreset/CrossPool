@@ -172,7 +172,8 @@ XPOOL_HOST_HOOK_FN(xpool::hooks::FabricJoinPostEvent, HostAdapter::observe, cont
       host_state.reset();
     throw;
   }
-  const auto view = owner.channel->fabric_view();
+  auto view = owner.channel->fabric_view();
+  view.associate_transport = owner.policy.transport_events() && owner.config.atnagent;
   const auto device_guard = c10::cuda::CUDAGuard{context.device};
   check_binding(cudaMemcpyToSymbol(timeline::recording, &view, sizeof(view)), owner,
                 "xpool Fabric view installation failed");
@@ -219,9 +220,24 @@ XPOOL_DEVICE_HOOK_FN(xpool::hooks::FabricAtnAgentProtocolEvent, DeviceAdapter::p
 }
 XPOOL_DEVICE_HOOK_FN(xpool::hooks::FabricAtnAgentProtocolEvent, DeviceAdapter::observe, context) {
   const auto view = timeline::fabric_recording_view();
-  if (timeline::detail::fabric_installed(view))
-    timeline::record_fabric_atn_event(view, context.instance_index, context.kind, timeline::fabric_recording_time(),
-                                      context.admission, context.commit);
+  if (!timeline::detail::fabric_installed(view))
+    return;
+  const auto time = timeline::fabric_recording_time();
+  if (view.associate_transport && context.kind == xpool::hooks::FabricAtnAgentProtocolEvent::Kind::SubmissionPrepared &&
+      context.operation && context.submission) {
+    // Reserve independently of the ordinary Fabric transition and its outcome.
+    auto event = timeline::Event{};
+    if (timeline::make_transport_fabric_association(*context.submission, *context.operation, view.buffer.source,
+                                                    view.generation, context.instance_rank, view.pe, time, event)) {
+      const auto reservation = timeline::try_reserve_device(view.buffer);
+      if (reservation.status == timeline::ReserveStatus::Reserved &&
+          timeline::commit_device(view.buffer, reservation.token, event) != timeline::CommitStatus::Committed)
+        timeline::record_fabric_diagnostic(view, timeline::FabricDiagnostic::CommitFailure);
+    }
+  }
+
+  timeline::record_fabric_atn_event(view, context.instance_index, context.kind, time, context.admission,
+                                    context.commit);
 }
 XPOOL_DEVICE_HOOK_FN(xpool::hooks::FabricCoordinatorProtocolEvent, DeviceAdapter::observe, context) {
   const auto view = timeline::fabric_recording_view();

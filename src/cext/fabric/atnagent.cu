@@ -121,7 +121,8 @@ XPOOL_DEVICE_FN xpool::ffn::ResultCode converge_failure(const ArenaView &arena,
 } // namespace
 
 XPOOL_DEVICE_FN xpool::ffn::ResultCode execute(const ArenaView &arena,
-                                               const xpool::transport::ArenaView &transport_arena) {
+                                               const xpool::transport::ArenaView &transport_arena,
+                                               const xpool::transport::OperationFact &operation) {
   const auto group = cooperative_groups::this_thread_block();
   XPOOL_DEVICE_SHARED InvocationContext context;
   XPOOL_DEVICE_SHARED std::uint64_t invocation_sequence;
@@ -162,7 +163,9 @@ XPOOL_DEVICE_FN xpool::ffn::ResultCode execute(const ArenaView &arena,
         .arena = arena,
         .instance_index = context.instance_index,
         .kind = xpool::hooks::FabricAtnAgentProtocolEvent::Kind::SubmissionPrepared,
-        .submission = &submission.record};
+        .submission = &submission.record,
+        .operation = &operation,
+        .instance_rank = transport_arena.layout().instance_rank};
     xpool::hooks::FabricAtnAgentProtocolEvent::prepare(prepared);
     // Independent association listeners belong here: the actual Submission
     // and its observation identity both exist, before ordinary Prepared.

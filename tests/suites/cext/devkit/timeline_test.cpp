@@ -501,6 +501,25 @@ TEST(TimelineQualityTest, LaterTransferFailurePreservesFirstReasonAndUnknownTail
   EXPECT_FALSE(report.exact_totals);
 }
 
+TEST(TimelineQualityTest, UncertainAttachmentTailDoesNotStopEventExport) {
+  namespace timeline = xpool::devkit::timeline;
+  const auto host = timeline::MemoryBudget::create(1 << 20);
+  const auto source = timeline::BatchSource{.producer = 1, .clock_domain_id = 1};
+  const auto channel = timeline::HostChannel::create(host, source, {.metadata_revision = 1}, 2, 2, 2);
+  auto &collector = channel->collector();
+  collector.mark_uncertain_tail();
+  collector.record(timeline::ExternalCounter::AttachmentNotCollected);
+  EXPECT_FALSE(collector.stop_requested());
+
+  channel->buffer().stop();
+  collector.seal_source(channel->buffer().quiescent_counts());
+  collector.finish_export();
+  const auto report = timeline::quality(collector);
+  EXPECT_EQ(report.tail, timeline::Tail::Unknown);
+  EXPECT_FALSE(report.exact_totals);
+  EXPECT_EQ(report.counters.attachment_not_collected, 1U);
+}
+
 TEST(TimelineQualityTest, FileFailureDoesNotInvalidateProvenCompletion) {
   auto host = xpool::devkit::timeline::MemoryBudget::create(1 << 20);
   const auto channel = xpool::devkit::timeline::HostChannel::create(host, {.producer = 1, .clock_domain_id = 1},
@@ -603,6 +622,16 @@ TEST(TimelineBudgetTest, PoolLayoutPreservesOffsetsAndBudgetErrors) {
   } catch (const timeline::CollectionError &error) {
     EXPECT_EQ(error.code(), timeline::CollectionErrorCode::ResourceBudget);
   }
+}
+
+TEST(TimelineWireTest, RoutingPayloadCapacityChecksBeforeMultiplication) {
+  using xpool::devkit::timeline::routing_payload_fits;
+  constexpr auto capacity = std::size_t{12};
+  EXPECT_TRUE(routing_payload_fits(3, 4, capacity));
+  EXPECT_FALSE(routing_payload_fits(4, 4, capacity));
+  EXPECT_FALSE(routing_payload_fits(std::numeric_limits<std::uint64_t>::max(), 4, capacity));
+  EXPECT_FALSE(routing_payload_fits(3, 0, capacity));
+  EXPECT_FALSE(routing_payload_fits(0, 4, capacity));
 }
 
 TEST(TimelineWireTest, RoutingRetainsIdentityAndLeaseAcrossCapacityOutcomes) {

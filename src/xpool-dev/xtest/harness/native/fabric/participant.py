@@ -235,7 +235,13 @@ def run_fabric_participant(connection: Connection, spec: FabricParticipantSpec) 
             raise RuntimeError("Fabric observation workers did not retire")
         if not xpool.native.devkit.graph_observer.finish_attachments(True):
             raise RuntimeError("Fabric attachment owner did not retire")
-        report = fabric_trace_report(spec.role, spec.pe, spec.observation_outdir, failure)
+        report = fabric_trace_report(
+            spec.role,
+            spec.pe,
+            spec.observation_outdir,
+            failure,
+            routing_expected=spec.role is RuntimeRole.FFNAGENT and spec.layer_kind is LayerKind.MOE,
+        )
         connection.send(FabricParticipantDrained(report))
     except BaseException:
         if finalized:

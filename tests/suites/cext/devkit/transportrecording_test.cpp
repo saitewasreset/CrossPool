@@ -77,3 +77,45 @@ TEST(TransportRecordingTest, OpeningDoesNotInventAResultAndNonResultBoundariesDo
   current.current.observe_result(Kind::OutputCopied, xpool::ffn::ResultCode::Ok);
   EXPECT_EQ(current.current.result, xpool::ffn::ResultCode::ProtocolMismatch);
 }
+
+TEST(TransportRecordingTest, AcknowledgementUsesOldKernelFactsAfterNextClaim) {
+  auto recording = endpoint();
+  const auto retiring = recording.current;
+
+  recording.current.operation.sequence = retiring.operation.sequence + 1;
+  recording.current.request.layer_ordinal = retiring.request.layer_ordinal + 1;
+  recording.current.payload_rows = retiring.payload_rows + 1;
+
+  const auto source = timeline::BatchSource{.producer = 3, .clock_domain_id = 2};
+  auto event = timeline::Event{};
+  ASSERT_TRUE(timeline::make_transport_acknowledgement(recording, source, retiring.operation, retiring.request,
+                                                       retiring.payload_rows, xpool::ffn::ResultCode::Ok, 7, event));
+  event.event_sequence = 1;
+  EXPECT_NO_THROW(event.validate(source.producer, source.clock_domain_id));
+  EXPECT_EQ(event.kind, static_cast<std::uint32_t>(timeline::EventKind::ResultAcknowledged));
+  EXPECT_EQ(event.operation_sequence, retiring.operation.sequence);
+  EXPECT_EQ(event.layer_ordinal, retiring.request.layer_ordinal);
+  EXPECT_EQ(event.payload_rows, retiring.payload_rows);
+  EXPECT_EQ(recording.current.operation.sequence, retiring.operation.sequence + 1);
+}
+
+TEST(TransportRecordingTest, AddsOnlyTheClaimedGraphExecution) {
+  auto recording = endpoint();
+  const auto source = timeline::BatchSource{.producer = 3, .clock_domain_id = 2};
+  const auto slot = timeline::GraphContextSlot{.graph = {.owner = 4, .execution = 5}, .generation = 5};
+  const auto prior = timeline::GraphContextRef{&slot, 3};
+  const auto matching = timeline::GraphContextRef{&slot, 5};
+  EXPECT_EQ(prior.resolve().execution, 0);
+
+  recording.current.graph = matching.resolve();
+  auto event = timeline::Event{};
+  ASSERT_TRUE(timeline::make_transport_event(
+      recording, source, xpool::hooks::TransportProtocolEventKind::RequestStagingStarted, 0, event));
+  event.event_sequence = 1;
+  EXPECT_NO_THROW(event.validate(source.producer, source.clock_domain_id));
+  EXPECT_EQ(event.graph_owner, 4);
+  EXPECT_EQ(event.graph_execution, 5);
+  EXPECT_EQ(event.graph_template, 0);
+  EXPECT_NE(event.presence & static_cast<std::uint32_t>(timeline::Presence::GraphExecution), 0U);
+  EXPECT_EQ(event.presence & static_cast<std::uint32_t>(timeline::Presence::GraphTemplate), 0U);
+}

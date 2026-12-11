@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <type_traits>
 
+#include <xpool/devkit/timeline/graphcontext.hpp>
 #include <xpool/devkit/timeline/view.hpp>
 #include <xpool/transport/hooks.hpp>
 #include <xpool/transport/observation.hpp>
@@ -20,6 +21,7 @@ struct TransportCurrent {
   xpool::transport::RequestMetadata request{}; ///< Original values, including invalid enums.
   std::uint64_t payload_rows = 0;              ///< Original physical row count.
   xpool::ffn::ResultCode result = xpool::ffn::ResultCode::ProtocolMismatch; ///< Effective local result.
+  GraphExecutionFact graph{};                                               ///< Execution resolved at Claim.
   bool result_known = false;                                                ///< Set only at an actual result boundary.
 
   /// Retain the actual result of this boundary, including a later shutdown

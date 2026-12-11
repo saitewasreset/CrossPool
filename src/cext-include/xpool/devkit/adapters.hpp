@@ -39,8 +39,8 @@ namespace xpool::devkit::graph_observer {
 
 /// Host lifecycle adapter that inventories installed CUDA Graphs.
 struct HostAdapter {
-  /// Reset graph evidence before installation.
-  static XPOOL_HOST_HOOK_FN(xpool::hooks::FfnExecutionInstallPreEvent, observe, context);
+  /// Publish template installation after every Lane is ready.
+  static XPOOL_HOST_HOOK_FN(xpool::hooks::FfnExecutionInstallPostEvent, observe, context);
   /// Record one parameterized computation graph.
   static XPOOL_HOST_HOOK_FN(xpool::hooks::FfnPrimaryGraphParameterizePostEvent, observe, context);
   /// Record one completed executor-lane graph.

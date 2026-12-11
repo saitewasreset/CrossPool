@@ -149,6 +149,8 @@ struct alignas(8) DeviceSourceState {
   std::uint64_t admission;
   /// Automatic full-width attempted-event identities.
   DeviceAttemptState attempts;
+  /// Independent Native Graph activity identities, allocated before event admission.
+  DeviceAttemptState graph_executions;
   /// Successful immutable commits, including events already consumed.
   DeviceCounterState committed{};
   /// Attempts observing every candidate occupied.

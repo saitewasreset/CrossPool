@@ -43,6 +43,7 @@ struct RecordHeader {
   bool oversized;
   std::uint64_t attachment_sequence;
   std::uint64_t raw_time_ns;
+  std::uint64_t clock_domain_id;
   xpool::fabric::InvocationKey key;
   std::size_t layer_ordinal;
   std::size_t executor_lane_index;
@@ -231,8 +232,6 @@ XPOOL_DEVICE_HOOK_FN(xpool::hooks::FabricFfnAgentProtocolEvent, DeviceAdapter::o
 
   const auto group = cooperative_groups::this_thread_block();
   const auto view = BufferView{storage.buffer, storage.layout};
-  const auto metadata = context.arena.routing_metadata(context.executor_lane_index, context.payload_row_capacity);
-  const auto live_element_count = execution.payload_rows * layer.effective_topk;
   XPOOL_DEVICE_SHARED std::uint64_t reserved_sequence;
   // One thread reserves and initializes the header before the CTA copies the
   // corresponding routing payload into the same one-based record slot.
@@ -245,7 +244,7 @@ XPOOL_DEVICE_HOOK_FN(xpool::hooks::FabricFfnAgentProtocolEvent, DeviceAdapter::o
       timeline::detail::source(storage.source.events).stop_identity_exhausted();
     const auto raw_time = xpool::utils::time::now();
     const auto oversized =
-        layer.effective_topk == 0 || execution.payload_rows > storage.layout.element_capacity / layer.effective_topk;
+        !timeline::routing_payload_fits(execution.payload_rows, layer.effective_topk, view.layout().element_capacity);
     if (sequence && oversized)
       cuda::atomic_ref{view.state().oversized}.fetch_add(std::uint64_t{1}, cuda::memory_order_relaxed);
     if (sequence && !entry && !oversized)
@@ -262,17 +261,18 @@ XPOOL_DEVICE_HOOK_FN(xpool::hooks::FabricFfnAgentProtocolEvent, DeviceAdapter::o
     reserved_sequence = entry && !oversized ? sequence : 0;
     if (entry) {
       *entry = RecordHeader{
-          .generation = storage.source.generation,
-          .pe = storage.source.pe,
+          .generation = event.generation,
+          .pe = event.pe,
           .oversized = oversized,
-          .attachment_sequence = sequence,
-          .raw_time_ns = raw_time,
+          .attachment_sequence = event.attachment_sequence,
+          .raw_time_ns = event.raw_time_ns,
+          .clock_domain_id = event.clock_domain_id,
           .key = execution.key,
-          .layer_ordinal = execution.layer_ordinal,
-          .executor_lane_index = context.executor_lane_index,
-          .executor_lease_sequence = execution.executor_lease_sequence,
-          .rows = execution.payload_rows,
-          .effective_topk = layer.effective_topk,
+          .layer_ordinal = event.layer_ordinal,
+          .executor_lane_index = event.lane_index,
+          .executor_lease_sequence = event.lease_sequence,
+          .rows = event.payload_rows,
+          .effective_topk = event.data1,
       };
     }
   }
@@ -281,6 +281,9 @@ XPOOL_DEVICE_HOOK_FN(xpool::hooks::FabricFfnAgentProtocolEvent, DeviceAdapter::o
   if (reserved_sequence == 0) {
     return;
   }
+  // Overflow and unavailable slots exit before reading the production payload.
+  const auto metadata = context.arena.routing_metadata(context.executor_lane_index, context.payload_row_capacity);
+  const auto live_element_count = execution.payload_rows * layer.effective_topk;
   const auto record_index = static_cast<std::size_t>(reserved_sequence - 1);
   const auto topk_ids = metadata.topk_ids();
   const auto topk_weights = metadata.topk_weights();
@@ -335,49 +338,69 @@ void collect_drained() {
   }
   auto &copy = *pending_copy;
   copy_to_host(&copy.state, view.base() + view.layout().state_offset, sizeof(copy.state));
+  constexpr auto upper_sequence_capacity = std::uint64_t{1} << 63;
+  const auto attempts = std::min(copy.state.attempts.lower, upper_sequence_capacity - 1) +
+                        std::min(copy.state.attempts.upper, upper_sequence_capacity);
   if (!counts_recorded) {
-    constexpr auto upper = std::uint64_t{1} << 63;
-    const auto attempts = std::min(copy.state.attempts.lower, upper - 1) + std::min(copy.state.attempts.upper, upper);
     timeline::record_routing_counts(attempts, copy.state.full, copy.state.oversized);
     counts_recorded = true;
   }
   const auto record_count =
       static_cast<std::size_t>(std::min<std::uint64_t>(copy.state.attempts.lower, view.layout().record_capacity));
-  if (record_count)
-    copy_to_host(copy.headers.data(), view.base() + view.layout().headers_offset, record_count * sizeof(RecordHeader));
-  auto &headers = copy.headers;
-  auto &records = copy.records;
-  records.clear();
-  for (auto index = std::size_t{0}; index < record_count; ++index) {
-    const auto &header = headers[index];
-    if (header.oversized)
-      continue;
-    TORCH_CHECK(header.key.valid() && header.rows != 0 && header.effective_topk != 0 &&
-                    header.rows <= view.layout().element_capacity / header.effective_topk,
-                "routing observer record is invalid");
-    const auto rows = static_cast<std::int64_t>(header.rows);
-    const auto effective_topk = static_cast<std::int64_t>(header.effective_topk);
-    auto ids = at::empty({rows, effective_topk}, at::TensorOptions{}.dtype(at::kInt).device(at::kCPU));
-    auto weights = at::empty({rows, effective_topk}, at::TensorOptions{}.dtype(at::kFloat).device(at::kCPU));
-    const auto element_count = static_cast<std::size_t>(header.rows) * header.effective_topk;
-    records.push_back(timeline::RoutingAttachment{
-        .sequence = header.attachment_sequence,
-        .generation = header.generation,
-        .instance_index = header.key.instance_index,
-        .invocation_sequence = header.key.invocation_sequence,
-        .lane_index = header.executor_lane_index,
-        .lease_sequence = header.executor_lease_sequence,
-        .layer_ordinal = header.layer_ordinal,
-        .pe = header.pe,
-        .clock_domain_id = timeline::routing_event_buffer().source.clock_domain_id,
-        .raw_publication_time_ns = header.raw_time_ns,
-        .topk_ids = std::move(ids),
-        .topk_weights = std::move(weights),
-    });
-    copy_to_host(records.back().topk_ids.data_ptr(), view.ids(index), element_count * sizeof(std::int32_t));
-    copy_to_host(records.back().topk_weights.data_ptr(), view.weights(index), element_count * sizeof(float));
+  const auto retained = attempts - copy.state.full - copy.state.oversized;
+
+  // A partial copy cannot be handed off as a complete attachment batch.
+  try {
+    if (record_count)
+      copy_to_host(copy.headers.data(), view.base() + view.layout().headers_offset,
+                   record_count * sizeof(RecordHeader));
+    auto &headers = copy.headers;
+    auto &records = copy.records;
+    records.clear();
+    for (auto index = std::size_t{0}; index < record_count; ++index) {
+      const auto &header = headers[index];
+      if (header.oversized)
+        continue;
+      TORCH_CHECK(header.key.valid() && timeline::routing_payload_fits(header.rows, header.effective_topk,
+                                                                       view.layout().element_capacity),
+                  "routing observer record is invalid");
+      const auto rows = static_cast<std::int64_t>(header.rows);
+      const auto effective_topk = static_cast<std::int64_t>(header.effective_topk);
+      auto ids = at::empty({rows, effective_topk}, at::TensorOptions{}.dtype(at::kInt).device(at::kCPU));
+      auto weights = at::empty({rows, effective_topk}, at::TensorOptions{}.dtype(at::kFloat).device(at::kCPU));
+      const auto element_count = static_cast<std::size_t>(header.rows) * header.effective_topk;
+      records.push_back(timeline::RoutingAttachment{
+          .sequence = header.attachment_sequence,
+          .generation = header.generation,
+          .instance_index = header.key.instance_index,
+          .invocation_sequence = header.key.invocation_sequence,
+          .lane_index = header.executor_lane_index,
+          .lease_sequence = header.executor_lease_sequence,
+          .layer_ordinal = header.layer_ordinal,
+          .pe = header.pe,
+          .clock_domain_id = header.clock_domain_id,
+          .raw_publication_time_ns = header.raw_time_ns,
+          .topk_ids = std::move(ids),
+          .topk_weights = std::move(weights),
+      });
+      copy_to_host(records.back().topk_ids.data_ptr(), view.ids(index), element_count * sizeof(std::int32_t));
+      copy_to_host(records.back().topk_weights.data_ptr(), view.weights(index), element_count * sizeof(float));
+    }
+  } catch (...) {
+    collected = true;
+    timeline::record_routing_failure(timeline::ExternalCounter::AttachmentNotCollected, retained);
+    throw;
   }
-  timeline::submit_routing_attachments(std::move(records), std::move(copy.charge));
+
+  // A failed handoff consumes this attempt even if the Writer never saw it.
+  try {
+    timeline::submit_routing_attachments(std::move(copy.records), std::move(copy.charge));
+  } catch (...) {
+    collected = true;
+    pending_copy.reset();
+    timeline::record_routing_failure(timeline::ExternalCounter::AttachmentPublishFailed, retained);
+    throw;
+  }
   pending_copy.reset();
   collected = true;
 }

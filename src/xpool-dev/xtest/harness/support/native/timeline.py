@@ -18,6 +18,9 @@ class ObservedEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     event_sequence: int
     raw_time_ns: int
+    clock_domain_id: int
+    attachment_owner: int
+    attachment_sequence: int
     kind: int
     presence: int
     generation: int
@@ -92,6 +95,7 @@ class QualityCounters(BaseModel):
     attachment_attempted: int
     attachment_capacity_exhausted: int
     attachment_payload_oversize: int
+    attachment_not_collected: int
     attachment_publish_failed: int
 
 
@@ -142,6 +146,9 @@ class SourceEvidence(BaseModel):
 EVENT_FIELDS = {
     "event_sequence": (0, "Q"),
     "raw_time_ns": (8, "Q"),
+    "clock_domain_id": (16, "Q"),
+    "attachment_owner": (120, "Q"),
+    "attachment_sequence": (128, "Q"),
     "kind": (24, "I"),
     "presence": (28, "I"),
     "generation": (32, "Q"),

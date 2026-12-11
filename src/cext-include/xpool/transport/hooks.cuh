@@ -5,6 +5,7 @@
 
 #include <cstddef>
 
+#include <xpool/devkit/timeline/graphcontext.hpp>
 #include <xpool/ffn.hpp>
 #include <xpool/transport/arena.hpp>
 #include <xpool/transport/hooks.hpp>
@@ -20,12 +21,14 @@ struct TransportInstanceProtocolEvent::Context {
   Kind kind;
   /// Live payload rows for row-dependent transitions.
   std::size_t payload_rows = 0;
-  /// Request metadata for RequestStagingStarted; otherwise null.
+  /// Kernel-owned request facts at staging start and after acknowledgement.
   const xpool::transport::RequestMetadata *request = nullptr;
   /// Result code for ResultObserved and Closed; otherwise the sentinel default.
   xpool::ffn::ResultCode result_code{xpool::ffn::ResultCode::ProtocolMismatch};
   /// Identity copied at successful Claim; stable after acknowledgement/reuse.
   xpool::transport::OperationFact operation{};
+  /// Device-resolved execution copied at Claim and retained through acknowledgement.
+  xpool::devkit::timeline::GraphExecutionFact graph{};
 };
 
 /// Device context for one AtnAgent-side Transport protocol observation.

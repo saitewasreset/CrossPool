@@ -12,6 +12,7 @@
 #include <ATen/core/TensorBody.h>
 #include <cuda_runtime_api.h>
 
+#include <xpool/devkit/timeline/graphcontext.hpp>
 #include <xpool/transport/arena.hpp>
 #include <xpool/transport/protocol.hpp>
 
@@ -33,11 +34,19 @@ struct Request {
   const RequestMetadata &request_metadata;
   /// Stable observation borrow captured with the kernel, empty when disabled.
   ObservationView observation{};
+  /// Observation-only binding from the current execution Stream.
+  xpool::devkit::timeline::GraphContextRef graph_context{};
 };
 
 /// Launch one Instance-side transport kernel.
 /// \throws c10::Error if request validation or kernel launch fails.
 void launch_request_kernel(const Request &request);
+
+/// Bind only the observation argument of captured Transport kernels and report
+/// whether the segment contained any. An executable uses its original Graph.
+bool bind_graph_transport_context(cudaGraph_t graph, cudaGraphExec_t executable,
+                                  xpool::devkit::timeline::GraphContextRef context,
+                                  xpool::devkit::timeline::MemoryBudget &host);
 
 /// Process-lifetime owner of one Instance-side transport attachment.
 ///

@@ -9,6 +9,7 @@
 #include <xpool/fabric/arena.hpp>
 #include <xpool/fabric/hooks.hpp>
 #include <xpool/fabric/protocol.hpp>
+#include <xpool/transport/observation.hpp>
 
 namespace xpool::hooks {
 
@@ -26,6 +27,10 @@ struct FabricAtnAgentProtocolEvent::Context {
   const xpool::fabric::Admission *admission = nullptr;
   /// Commit payload for OutputCommitObserved; otherwise null.
   const xpool::fabric::OutputCommit *commit = nullptr;
+  /// Copied observation identity for SubmissionPrepared.
+  const xpool::transport::OperationFact *operation = nullptr;
+  /// Physical rank of the submitting Transport Endpoint.
+  std::size_t instance_rank = 0;
 };
 
 /// Device context for one Coordinator-side Fabric protocol observation.

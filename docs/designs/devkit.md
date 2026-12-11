@@ -68,11 +68,24 @@ each result instead of replacing it with an earlier value. Result presence is
 set only after the actual local result boundary. Endpoint metadata follows the
 contract schema; Arena handle suffixes remain internal pairing checks.
 
+The Instance publishes Acknowledge before recording its Event. The retiring
+kernel supplies its own request, result, and Operation facts. A later Claim
+can therefore reuse the Endpoint's current observation state immediately
+after Idle becomes visible.
+
+When Transport and Fabric observation are both enabled, the AtnAgent
+associates the Operation copied from the published Mailbox with the actual
+InvocationKey at Submission preparation. Submission publication has its own
+boundary. Pre-entry rejection or termination can leave Transport evidence
+with no corresponding association.
+
 Graph construction registers fresh Host-owned templates and installed structure
 inventories. Lane templates reference their actual registered compute templates.
-SGLang capture and execution calls emit versioned Events with separate template
-and execution identities. Hook diagnostics are bounded and reported outside
-execution Hooks. Native structure attachments retain CUDA node kinds as integers,
+SGLang registers a template for each captured backend shape. Each backend
+Replay call, including the eager breaks within a Breakable Graph, and each
+standalone Eager call has a fresh Host execution identity. The Host call
+interval measures submission on the Host. Hook diagnostics are bounded and
+reported outside execution Hooks. Native structure attachments retain CUDA node kinds as integers,
 binding-site counts and compute/delivery branch counts.
 
 Routing captures CPU int32 IDs and float32 weights with live_rows by

@@ -194,6 +194,8 @@ void prepare_endpoint(std::shared_ptr<timeline::MetadataRegistry> metadata,
     }
     install(owner);
     owner.service->start();
+  } else if (!owner.installed && owner.channel->activation_attempted()) {
+    install(owner);
   } else if (owner.installed) {
     const auto guard = c10::cuda::CUDAGuard{static_cast<c10::DeviceIndex>(owner.device)};
     check(cudaMemcpy(owner.channel->transport_view().endpoints + index, &entry.initial, sizeof(entry.initial),
@@ -271,7 +273,8 @@ XPOOL_HOST_HOOK_FN(xpool::hooks::TransportEndpointClosePreEvent, HostAdapter::ob
 XPOOL_DEVICE_HOOK_FN(xpool::hooks::TransportInstanceProtocolEvent, DeviceAdapter::observe, context) {
   if (auto *owner = endpoint(context.operation))
     timeline::record_transport_event(recording, *owner, context.kind, context.operation, context.request,
-                                     context.payload_rows, context.result_code, xpool::utils::time::now());
+                                     context.payload_rows, context.result_code, xpool::utils::time::now(),
+                                     context.graph);
 }
 XPOOL_DEVICE_HOOK_FN(xpool::hooks::TransportAtnAgentProtocolEvent, DeviceAdapter::observe, context) {
   if (auto *owner = endpoint(context.operation))
@@ -286,8 +289,16 @@ bool finish_retirement() {
   auto &owner = *host_state;
   if (owner.uncertain || std::ranges::any_of(owner.endpoints, [](const auto &entry) { return entry.open; }))
     return false;
+  if (owner.borrowed && owner.metadata->process_role() == xpool::RuntimeRole::Instance && owner.installed) {
+    // Attachment teardown proves local users retired; the Graph owner drains the shared Source.
+    const auto empty = timeline::TransportRecordingView{};
+    const auto guard = c10::cuda::CUDAGuard{static_cast<c10::DeviceIndex>(owner.device)};
+    check(cudaMemcpyToSymbol(recording, &empty, sizeof(empty)), owner, "xpool Transport binding removal failed");
+    owner.installed = false;
+  }
   if (owner.borrowed) {
-    if (owner.channel->activation_attempted() && !owner.channel->retired())
+    if (owner.metadata->process_role() != xpool::RuntimeRole::Instance && owner.channel->activation_attempted() &&
+        !owner.channel->retired())
       return false;
   } else {
     const auto empty = timeline::TransportRecordingView{};
