@@ -994,9 +994,13 @@ void ExecutionRuntime::materialize_lane(const ExecutionInstallDescriptor &projec
   xpool::utils::cuda::graph::add_dependency(while_body, delivery_node, completion_node);
 
   xpool::hooks::FfnLaneGraphBuildPostEvent::hooks({.executor_lane_index = executor_lane_index,
+                                                   .executor_lane_count = layout.executor_lane_count,
                                                    .graph = lane.graph,
                                                    .compute_switch = compute_node,
-                                                   .delivery_switch = delivery_node});
+                                                   .delivery_switch = delivery_node,
+                                                   .service_loop = while_node,
+                                                   .activation = activation_node,
+                                                   .state = device_state});
 
   // Installation uploads every Lane before activate() launches any resident
   // loop, so partial installation never becomes visible to the Fabric.
@@ -1031,6 +1035,7 @@ void ExecutionRuntime::install(const ExecutionInstallDescriptor &projection, xpo
                        activation_count);
     }
     installed_ = true;
+    xpool::hooks::FfnExecutionInstallPostEvent::hooks({});
   } catch (...) {
     // Cleanup failure supersedes the operation error: borrowed owners remain live.
     finalize();

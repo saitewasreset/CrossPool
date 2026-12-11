@@ -113,7 +113,7 @@ public:
 
   /// Apply the retained launch schema and current values through CUDA's
   /// pointer-array parameter transport.
-  void apply(cudaGraphNode_t node) const;
+  void apply(cudaGraphNode_t node, cudaGraphExec_t executable = nullptr) const;
 
 private:
   CUfunction function_ = nullptr;

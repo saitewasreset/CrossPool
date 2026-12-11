@@ -121,6 +121,8 @@ struct FabricRecordingView {
   std::size_t lane_count = 0;
   /// Whether Coordinator tickets describe the FIFO production scheduler.
   bool fifo = false;
+  /// The same Source collects Transport and can publish entry associations.
+  bool associate_transport = false;
 };
 
 /// Copied consumer facts. Reading this value never allocates a trace or Event.

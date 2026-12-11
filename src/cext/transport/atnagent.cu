@@ -80,7 +80,7 @@ XPOOL_DEVICE_FN xpool::ffn::ResultCode execute_request(const cooperative_groups:
          .operation = operation});
   }
   group.sync();
-  const auto result = xpool::fabric::atnagent::execute(fabric_arena, transport_arena);
+  const auto result = xpool::fabric::atnagent::execute(fabric_arena, transport_arena, operation);
   if (group.thread_rank() == 0) {
     xpool::hooks::TransportAtnAgentProtocolEvent::hooks(
         {.arena = transport_arena,

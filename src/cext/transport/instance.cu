@@ -3,19 +3,24 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 
 #include <ATen/ATen.h>
+#include <c10/cuda/CUDAException.h>
 #include <c10/util/TypeCast.h>
 #include <cooperative_groups.h>
 #include <cuda_runtime_api.h>
 
 #include <xpool/abort.hpp>
+#include <xpool/devkit/timeline/resource.hpp>
 #include <xpool/hooks.cuh>
 #include <xpool/macros.hpp>
 #include <xpool/transport/arena.cuh>
 #include <xpool/transport/protocol.cuh>
+#include <xpool/utils/checked.hpp>
 #include <xpool/utils/cooperative.cuh>
+#include <xpool/utils/cuda/graph.hpp>
 #include <xpool/utils/wait.cuh>
 
 namespace xpool::transport {
@@ -36,7 +41,8 @@ template <typename Scalar>
 XPOOL_KERNEL_FN void
 instance_transport_kernel(ArenaView arena, const Scalar *hidden_input, Scalar *hidden_output, std::size_t hidden_numel,
                           std::size_t payload_rows, const void *dp_rank_payload_rows, bool dp_rank_payload_rows_are_i64,
-                          xpool::transport::RequestMetadata request_metadata, ObservationView observation) {
+                          xpool::transport::RequestMetadata request_metadata, ObservationView observation,
+                          xpool::devkit::timeline::GraphContextRef graph_context) {
   XPOOL_DEVICE_SHARED xpool::utils::wait::Status wait_result;
   XPOOL_DEVICE_SHARED xpool::ffn::ResultCode result_code;
   XPOOL_DEVICE_SHARED MailboxStatus observed_status;
@@ -44,11 +50,12 @@ instance_transport_kernel(ArenaView arena, const Scalar *hidden_input, Scalar *h
   XPOOL_DEVICE_SHARED bool canonical_failure_after_timeout;
 
   auto operation = OperationFact{};
+  auto graph = xpool::devkit::timeline::GraphExecutionFact{};
   const auto group = cooperative_groups::this_thread_block();
   auto &mailbox = arena.mailbox();
 
   // Phase: Claim - Thread zero exclusively moves an available mailbox into Staging
-  // and reserves the request's trace identity.
+  // and allocates its observation identity.
   if (group.thread_rank() == 0) {
     const auto failure = arena.generation_failure();
     const auto shutdown = arena.shutdown_requested();
@@ -65,12 +72,14 @@ instance_transport_kernel(ArenaView arena, const Scalar *hidden_input, Scalar *h
             terminal_failure != xpool::ffn::ResultCode::Ok ? terminal_failure : xpool::ffn::ResultCode::Shutdown;
       } else {
         operation = observation.claim();
+        graph = graph_context.resolve();
         xpool::hooks::TransportInstanceProtocolEvent::hooks(
             {.arena = arena,
              .kind = xpool::hooks::TransportProtocolEventKind::RequestStagingStarted,
              .payload_rows = payload_rows,
              .request = &request_metadata,
-             .operation = operation});
+             .operation = operation,
+             .graph = graph});
       }
     }
   }
@@ -206,11 +215,18 @@ instance_transport_kernel(ArenaView arena, const Scalar *hidden_input, Scalar *h
                                                            .result_code = xpool::ffn::ResultCode::Shutdown,
                                                            .operation = operation});
     } else {
+      // The next claimant may reuse the Endpoint as soon as Idle is visible.
+      // Keep this acknowledgement's facts in the retiring kernel.
+      auto acknowledged = xpool::hooks::TransportInstanceProtocolEvent::Context{
+          .arena = arena,
+          .kind = xpool::hooks::TransportProtocolEventKind::ResultAcknowledged,
+          .payload_rows = payload_rows,
+          .request = &request_metadata,
+          .result_code = result_code,
+          .operation = operation,
+          .graph = graph};
       mailbox.acknowledge();
-      xpool::hooks::TransportInstanceProtocolEvent::hooks(
-          {.arena = arena,
-           .kind = xpool::hooks::TransportProtocolEventKind::ResultAcknowledged,
-           .operation = operation});
+      xpool::hooks::TransportInstanceProtocolEvent::hooks(acknowledged);
     }
   }
 }
@@ -232,7 +248,7 @@ void launch_request_kernel(const Request &request) {
     instance_transport_kernel<Scalar><<<1, kRequestThreadsPerBlock, 0, request.stream>>>(
         request.arena, request.hidden_states.const_data_ptr<Scalar>(), request.output.data_ptr<Scalar>(), hidden_numel,
         payload_rows, dp_rank_payload_rows, dp_rank_payload_rows_scalar_type == at::kLong, request.request_metadata,
-        request.observation);
+        request.observation, request.graph_context);
   };
   switch (request.hidden_states.scalar_type()) {
   case c10::ScalarType::Half:
@@ -244,6 +260,47 @@ void launch_request_kernel(const Request &request) {
   default:
     TORCH_CHECK(false, "xpool FFN shim requires BF16 or FP16 hidden states");
   }
+}
+
+bool bind_graph_transport_context(cudaGraph_t graph, cudaGraphExec_t executable,
+                                  xpool::devkit::timeline::GraphContextRef context,
+                                  xpool::devkit::timeline::MemoryBudget &host) {
+  auto fp16 = cudaFunction_t{};
+  auto bf16 = cudaFunction_t{};
+  C10_CUDA_CHECK(cudaGetFuncBySymbol(&fp16, reinterpret_cast<const void *>(instance_transport_kernel<c10::Half>)));
+  C10_CUDA_CHECK(cudaGetFuncBySymbol(&bf16, reinterpret_cast<const void *>(instance_transport_kernel<c10::BFloat16>)));
+
+  // SGLang's captured Transport launches are direct nodes of each physical segment.
+  auto count = std::size_t{0};
+  C10_CUDA_CHECK(cudaGraphGetNodes(graph, nullptr, &count));
+  constexpr auto parameters_scratch = std::size_t{4096};
+  const auto scratch = host.reserve(
+      xpool::devkit::timeline::MemoryKind::Control,
+      xpool::utils::checked::sum(parameters_scratch, xpool::utils::checked::prod(count, sizeof(cudaGraphNode_t))));
+  auto nodes = std::vector<cudaGraphNode_t>(count);
+  if (count)
+    C10_CUDA_CHECK(cudaGraphGetNodes(graph, nodes.data(), &count));
+
+  auto matched = false;
+  for (const auto node : std::span{nodes}.first(count)) {
+    if (xpool::utils::cuda::graph::node_type(node) != cudaGraphNodeTypeKernel)
+      continue;
+    auto native = CUDA_KERNEL_NODE_PARAMS{};
+    xpool::utils::cuda::check_driver_result(cuGraphKernelNodeGetParams(node, &native));
+    auto function = native.func;
+    if (!function && native.kern)
+      xpool::utils::cuda::check_driver_result(cuKernelGetFunction(&function, native.kern));
+    if (function != fp16 && function != bf16)
+      continue;
+
+    auto parameters = xpool::utils::cuda::graph::KernelNodeParameters::read(node);
+    auto argument = std::span{parameters.arguments().back().bytes};
+    TORCH_CHECK(argument.size() == sizeof(context), "unexpected Transport Graph observation parameter");
+    std::memcpy(argument.data(), &context, argument.size());
+    parameters.apply(node, executable);
+    matched = true;
+  }
+  return matched;
 }
 
 } // namespace xpool::transport

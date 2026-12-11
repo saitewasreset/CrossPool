@@ -40,7 +40,7 @@ XPOOL_HOST_DEVICE_FN constexpr bool is_valid(DeliveryVariant value) {
 struct InvocationKey {
   /// Config-order Instance identity in the generation Projection.
   std::size_t instance_index;
-  /// Positive sequence assigned monotonically by the Instance rank.
+  /// Positive sequence advanced by the AtnAgent from its previous Submission for this Instance.
   std::uint64_t invocation_sequence;
 
   /// Return whether this key can identify a published invocation.

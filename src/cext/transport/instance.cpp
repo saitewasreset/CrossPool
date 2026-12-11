@@ -42,13 +42,14 @@ public:
     C10_CUDA_CHECK(cudaUserObjectCreate(&object_, this, &GraphUse::released, 1, cudaUserObjectNoDestructorSync));
   }
 
-  void capture(cudaStream_t stream) const {
+  bool capture(cudaStream_t stream) const {
     auto status = cudaStreamCaptureStatusNone;
     auto graph = cudaGraph_t{};
     C10_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph));
     TORCH_CHECK(status != cudaStreamCaptureStatusInvalidated, "xpool request stream capture is invalidated");
     if (status == cudaStreamCaptureStatusActive)
       C10_CUDA_CHECK(cudaGraphRetainUserObject(graph, object_, 1, 0));
+    return status == cudaStreamCaptureStatusActive;
   }
 
   void retire() {
@@ -222,11 +223,17 @@ void InstanceRankRuntime::Attachment::submit(const at::Tensor &hidden_states,
   try {
     c10::cuda::CUDAGuard device_guard(hidden_states.device());
     const auto stream = at::cuda::getCurrentCUDAStream(hidden_states.device().index());
-    if (graph_use_)
-      graph_use_->capture(stream);
-    const Request request{
-        stream, arena_.view(), hidden_states, dp_rank_payload_rows, output, request_metadata, arena_.observation_view(),
-    };
+    const auto graph_context = graph_use_ && !graph_use_->capture(stream)
+                                   ? xpool::devkit::timeline::current_graph_context(stream)
+                                   : xpool::devkit::timeline::GraphContextRef{};
+    const Request request{stream,
+                          arena_.view(),
+                          hidden_states,
+                          dp_rank_payload_rows,
+                          output,
+                          request_metadata,
+                          arena_.observation_view(),
+                          graph_context};
     launch_request_kernel(request);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
   } catch (...) {

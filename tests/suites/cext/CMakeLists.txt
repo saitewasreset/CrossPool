@@ -78,7 +78,7 @@ foreach(XPOOL_CEXT_TEST_SOURCE IN LISTS XPOOL_CEXT_TEST_SOURCES)
       GTest::gtest_main
   )
   target_include_directories("${XPOOL_CEXT_TEST_TARGET}" PRIVATE "${XPOOL_CEXT_TEST_DIR}")
-  if(XPOOL_CEXT_TEST_STEM MATCHES "^devkit/(attachments|metaregistry|writer)_test$")
+  if(XPOOL_CEXT_TEST_STEM MATCHES "^devkit/(attachments|graphattachments|metaregistry|writer)_test$")
     target_link_libraries("${XPOOL_CEXT_TEST_TARGET}" PRIVATE nlohmann_json::nlohmann_json)
   endif()
   if(XPOOL_CEXT_TEST_STEM STREQUAL "fabric/execution_retirement_test")

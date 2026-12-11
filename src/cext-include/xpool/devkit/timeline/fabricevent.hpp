@@ -3,8 +3,11 @@
 /// \file xpool/devkit/timeline/fabricevent.hpp
 /// \brief Pure assembly of ordinary AtnAgent Fabric events from current facts.
 
+#include <limits>
+
 #include <xpool/devkit/timeline/fabricrecording.hpp>
 #include <xpool/fabric/hooks.hpp>
+#include <xpool/transport/observation.hpp>
 
 namespace xpool::devkit::timeline {
 
@@ -72,6 +75,34 @@ XPOOL_HOST_DEVICE_FN inline bool make_fabric_atn_event(const FabricAtnCurrent &c
     output.presence |= std::uint32_t{1} << 15;
     output.result_code = static_cast<std::uint32_t>(current.result);
   }
+  return true;
+}
+
+/// Join the copied Mailbox identity to an actual prepared Submission.
+XPOOL_HOST_DEVICE_FN inline bool make_transport_fabric_association(const xpool::fabric::Submission &submission,
+                                                                   const xpool::transport::OperationFact &operation,
+                                                                   BatchSource source, std::uint64_t generation,
+                                                                   std::size_t instance_rank, std::int32_t pe,
+                                                                   std::uint64_t time_ns, Event &output) {
+  output = {};
+  if (operation.status != xpool::transport::OperationStatus::Available || operation.sequence == 0 ||
+      operation.endpoint_owner != source.producer || operation.endpoint_sequence == 0 ||
+      operation.generation != generation || instance_rank > std::numeric_limits<std::uint32_t>::max())
+    return false;
+
+  // Share Submission validation and facts with the ordinary Fabric event.
+  constexpr auto prepared = xpool::hooks::FabricAtnAgentProtocolEvent::Kind::SubmissionPrepared;
+  if (!make_fabric_atn_event(FabricAtnCurrent{.submission = submission}, source, generation, pe, prepared, time_ns,
+                             output))
+    return false;
+
+  output.kind = static_cast<std::uint32_t>(EventKind::TransportFabricAssociated);
+  output.presence |= static_cast<std::uint32_t>(Presence::Endpoint) | static_cast<std::uint32_t>(Presence::Operation) |
+                     static_cast<std::uint32_t>(Presence::InstanceRank);
+  output.endpoint_owner = operation.endpoint_owner;
+  output.endpoint_sequence = operation.endpoint_sequence;
+  output.operation_sequence = operation.sequence;
+  output.instance_rank = static_cast<std::uint32_t>(instance_rank);
   return true;
 }
 

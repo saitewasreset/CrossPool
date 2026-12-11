@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 
 #include <ATen/ATen.h>
@@ -9,10 +10,12 @@
 #include <gtest/gtest.h>
 
 #include <xpool/debug/options.hpp>
+#include <xpool/devkit/timeline/resource.hpp>
 #include <xpool/ffn.hpp>
 #include <xpool/macros.hpp>
 #include <xpool/transport/arena.cuh>
 #include <xpool/transport/instance.hpp>
+#include <xpool/utils/cuda/graph.hpp>
 
 namespace {
 
@@ -112,4 +115,45 @@ TEST_F(InstanceTransportCudaTest, RejectsBeforeStagingAfterCanonicalGenerationFa
   }
   EXPECT_EQ(arena_.mailbox_status(), xpool::transport::MailboxStatus::Dormant);
   EXPECT_EQ(arena_.read_generation_failure(), xpool::ffn::ResultCode::ProtocolMismatch);
+}
+
+TEST_F(InstanceTransportCudaTest, CapturedTransportAcceptsFreshContextWithoutChangingRequestArguments) {
+  namespace graph = xpool::utils::cuda::graph;
+  namespace timeline = xpool::devkit::timeline;
+  auto raw = cudaGraph_t{};
+  auto executable = cudaGraphExec_t{};
+  ASSERT_TRUE(cuda_succeeded(cudaStreamBeginCapture(request_stream_, cudaStreamCaptureModeThreadLocal)));
+  ASSERT_NO_FATAL_FAILURE(enqueue_request());
+  ASSERT_TRUE(cuda_succeeded(cudaStreamEndCapture(request_stream_, &raw)));
+  graph::instantiate(executable, raw);
+  const auto nodes = graph::nodes(raw);
+  ASSERT_EQ(nodes.size(), 1U);
+  const auto node = nodes.front();
+  const auto baseline = graph::KernelNodeParameters::read(node);
+  const auto original = baseline.arguments();
+  auto budget = timeline::MemoryBudget{1 << 16};
+  auto *slot = static_cast<timeline::GraphContextSlot *>(nullptr);
+  ASSERT_TRUE(cuda_succeeded(cudaMalloc(&slot, sizeof(*slot))));
+
+  for (const auto generation : {std::uint64_t{4}, std::uint64_t{9}}) {
+    const auto binding = timeline::GraphContextRef{slot, generation, nullptr};
+    // The original-node handles support direct executable updates as well as
+    // raw Graph updates used by the deduplicated Replay path.
+    EXPECT_TRUE(xpool::transport::bind_graph_transport_context(raw, executable, binding, budget));
+    EXPECT_TRUE(xpool::transport::bind_graph_transport_context(raw, nullptr, binding, budget));
+    const auto updated = graph::KernelNodeParameters::read(node);
+    const auto arguments = updated.arguments();
+    ASSERT_EQ(arguments.size(), original.size());
+    ASSERT_EQ(arguments.back().bytes.size(), sizeof(binding));
+    for (auto index = std::size_t{0}; index + 1 < arguments.size(); ++index)
+      EXPECT_EQ(arguments[index].bytes, original[index].bytes);
+    auto captured = timeline::GraphContextRef{};
+    std::memcpy(&captured, arguments.back().bytes.data(), sizeof(captured));
+    EXPECT_EQ(captured.generation, generation);
+    EXPECT_EQ(captured.slot, slot);
+  }
+  EXPECT_TRUE(xpool::transport::bind_graph_transport_context(raw, executable, {}, budget));
+  EXPECT_TRUE(cuda_succeeded(cudaGraphExecDestroy(executable)));
+  EXPECT_TRUE(cuda_succeeded(cudaGraphDestroy(raw)));
+  EXPECT_TRUE(cuda_succeeded(cudaFree(slot)));
 }

@@ -264,7 +264,7 @@ bool KernelNodeParameters::contains_address(std::uintptr_t address) const {
   return false;
 }
 
-void KernelNodeParameters::apply(cudaGraphNode_t node) const {
+void KernelNodeParameters::apply(cudaGraphNode_t node, cudaGraphExec_t executable) const {
   auto pointers = std::vector<void *>{};
   pointers.reserve(arguments_.size());
   for (const auto &argument : arguments_) {
@@ -284,7 +284,8 @@ void KernelNodeParameters::apply(cudaGraphNode_t node) const {
       .kern = kernel_,
       .ctx = context_,
   };
-  xpool::utils::cuda::check_driver_result(cuGraphKernelNodeSetParams(node, &parameters));
+  xpool::utils::cuda::check_driver_result(executable ? cuGraphExecKernelNodeSetParams(executable, node, &parameters)
+                                                     : cuGraphKernelNodeSetParams(node, &parameters));
 }
 
 cudaGraphNodeType node_type(cudaGraphNode_t node) {

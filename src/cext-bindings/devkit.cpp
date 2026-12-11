@@ -61,15 +61,30 @@ void bind_devkit(py::module_ &module) {
                        "Original attachment raw_publication_time_ns.");
   payload.def_readonly("topk_ids", &timeline::RoutingAttachment::topk_ids, "Original attachment topk_ids.");
   payload.def_readonly("topk_weights", &timeline::RoutingAttachment::topk_weights, "Original attachment topk_weights.");
-  graph.def("record_host", &timeline::record_host_graph, py::arg("kind"), py::arg("phase"), py::arg("backend"),
-            py::arg("identity"), py::arg("template_sequence"), py::arg("time_ns"),
-            "Submit an actual Host Graph boundary without file I/O.");
+  graph.def(
+      "record_host",
+      [](std::uint32_t kind, std::uint32_t phase, std::string_view backend, std::uint64_t identity,
+         std::uint64_t template_sequence, std::uint64_t time_ns, std::uint64_t mode) {
+        return timeline::record_host_graph(kind, phase, backend, identity, template_sequence, time_ns,
+                                           static_cast<timeline::GraphMode>(mode));
+      },
+      py::arg("kind"), py::arg("phase"), py::arg("backend"), py::arg("identity"), py::arg("template_sequence"),
+      py::arg("time_ns"), py::arg("mode") = static_cast<std::uint64_t>(timeline::GraphMode::Replay),
+      "Submit an actual Host Graph boundary without file I/O.");
+  graph.def(
+      "begin_device",
+      [](std::uint64_t execution, std::uint64_t graph_template, std::uint64_t phase, std::uint64_t mode) {
+        return timeline::begin_graph_device(execution, graph_template, static_cast<timeline::GraphPhase>(phase),
+                                            static_cast<timeline::GraphMode>(mode));
+      },
+      py::arg("execution"), py::arg("graph_template"), py::arg("phase"), py::arg("mode"),
+      "Enqueue an actual Device activity begin on the current Stream.");
+  graph.def("end_device", &timeline::end_graph_device, py::arg("execution"),
+            "Enqueue the Device activity end and record Context completion.");
+  graph.def("bind_replay", &timeline::bind_graph_replay, py::arg("graph"), py::arg("executable"), py::arg("stream"),
+            py::arg("install"), "Bind or clear the observation-only Transport arguments of a physical replay.");
   graph.def("finish_attachments", &timeline::finish_attachments, py::arg("producers_retired"),
             "Join attachments after actual runtime retirement.", py::call_guard<py::gil_scoped_release>());
-  graph.def("prepare_attachments", &timeline::prepare_attachments, py::arg("host"), py::arg("device"),
-            py::arg("ordinal"), py::arg("generation"), py::arg("graph_outdir"), py::arg("routing_outdir"),
-            py::arg("routing_demand"), "Prepare registered attachment Sources before collection.",
-            py::call_guard<py::gil_scoped_release>());
   routing.def("collect_drained", &xpool::devkit::ffn_routing_observer::collect_drained,
               "Queue Routing payload after proven producer drain.", py::call_guard<py::gil_scoped_release>());
   fabric.def(
@@ -104,6 +119,10 @@ void bind_devkit(py::module_ &module) {
                     "Actual Device allocation requirement.")
       .def_readonly("host_bytes", &xpool::devkit::ffn_routing_observer::MemoryDemand::host_bytes,
                     "Complete retained copy and serialization coexistence requirement.");
+  graph.def("prepare_attachments", &timeline::prepare_attachments, py::arg("host"), py::arg("device"),
+            py::arg("ordinal"), py::arg("generation"), py::arg("graph_outdir"), py::arg("routing_outdir"),
+            py::arg("routing_demand"), "Prepare registered attachment Sources before collection.",
+            py::call_guard<py::gil_scoped_release>());
   routing.def("memory_demand", &xpool::devkit::ffn_routing_observer::memory_demand, py::arg("projection"),
               py::arg("ffnagent_index"),
               "Compute complete allocation demand from the actual placed projection; no CUDA.");

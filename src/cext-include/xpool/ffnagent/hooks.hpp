@@ -10,6 +10,10 @@
 #include <xpool/fabric/projection.hpp>
 #include <xpool/hooks/registry.hpp>
 
+namespace xpool::ffnagent {
+struct LaneRuntimeState;
+}
+
 namespace xpool::hooks {
 
 /// Observes the start of one native FFN execution installation.
@@ -24,6 +28,14 @@ struct FfnExecutionInstallPreEvent final : HostObservePoint {
 
   /// Dispatch all registered Host observers.
   XPOOL_HOST_HOOK_POINT(FfnExecutionInstallPreEvent);
+};
+
+/// Observes installation after every resident Lane executable has been uploaded.
+struct FfnExecutionInstallPostEvent final : HostObservePoint {
+  struct Context {};
+
+  /// Dispatch all registered Host observers.
+  XPOOL_HOST_HOOK_POINT(FfnExecutionInstallPostEvent);
 };
 
 /// Observes completion of native FFN execution finalization.
@@ -56,12 +68,20 @@ struct FfnLaneGraphBuildPostEvent final : HostObservePoint {
   struct Context {
     /// Process-local executor lane index.
     std::size_t executor_lane_index;
+    /// Total executor lanes sharing this process's observation budget.
+    std::size_t executor_lane_count;
     /// Completed lane graph.
     cudaGraph_t graph;
     /// Conditional switch that selects an installed computation graph.
     cudaGraphNode_t compute_switch;
     /// Conditional switch that selects the delivery graph.
     cudaGraphNode_t delivery_switch;
+    /// Resident loop, ordered after activation and before Stream retirement.
+    cudaGraphNode_t service_loop;
+    /// Node that publishes activation before entering the resident loop.
+    cudaGraphNode_t activation;
+    /// Copies the selected execution and lease for the active compute branch.
+    const xpool::ffnagent::LaneRuntimeState *state;
   };
 
   /// Dispatch all registered Host observers.

@@ -71,6 +71,14 @@ enum class EventKind : std::uint32_t {
   CalibrationSampleFailed = 601,
 };
 
+/// Graph execution modes and phases in the Event payload.
+enum class GraphMode : std::uint64_t { Replay = 1, Eager = 2, LaneService = 3 };
+enum class GraphPhase : std::uint64_t { Decode = 1, Prefill = 2, NativeFfn = 3 };
+enum class GraphError : std::uint64_t { None = 0, CaptureFailed = 1, InstallFailed = 2, HostCallFailed = 3 };
+
+/// First value beyond the Host execution namespace.
+inline constexpr auto kDeviceGraphExecutionBase = std::uint64_t{1} << 63;
+
 /// Observation site, distinct from process runtime role.
 enum class EventRole : std::uint32_t { Instance = 1, AtnAgent = 2, Coordinator = 3, FfnAgent = 4, Collector = 5 };
 

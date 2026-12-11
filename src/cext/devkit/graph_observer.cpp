@@ -1,11 +1,10 @@
 #include <xpool/devkit/graph_observer.hpp>
 
 #include <algorithm>
-#include <mutex>
-#include <optional>
+#include <exception>
 #include <ranges>
 
-#include <c10/util/Exception.h>
+#include <c10/util/Logging.h>
 
 #include <xpool/debug/options.hpp>
 #include <xpool/devkit/adapters.hpp>
@@ -14,9 +13,7 @@
 
 namespace xpool::devkit::graph_observer {
 
-XPOOL_HOST_HOOK_FN(xpool::hooks::FfnExecutionInstallPreEvent, HostAdapter::observe, context) {}
-
-XPOOL_HOST_HOOK_FN(xpool::hooks::FfnPrimaryGraphParameterizePostEvent, HostAdapter::observe, context) {
+XPOOL_HOST_HOOK_FN(xpool::hooks::FfnPrimaryGraphParameterizePostEvent, HostAdapter::observe, context) try {
   if (!xpool::debug::options().graph_observer.enable) {
     return;
   }
@@ -25,9 +22,11 @@ XPOOL_HOST_HOOK_FN(xpool::hooks::FfnPrimaryGraphParameterizePostEvent, HostAdapt
       context.graph, [&primary_graph](cudaGraphNode_t, cudaGraphNodeType type) { ++primary_graph.node_counts[type]; });
   primary_graph.binding_site_count = context.binding_site_count;
   timeline::submit_graph_structure(std::move(primary_graph), false, context.execution_signature_index);
+} catch (const std::exception &error) {
+  LOG(WARNING) << "xpool Primary Graph observation failed: " << error.what();
 }
 
-XPOOL_HOST_HOOK_FN(xpool::hooks::FfnLaneGraphBuildPostEvent, HostAdapter::observe, context) {
+XPOOL_HOST_HOOK_FN(xpool::hooks::FfnLaneGraphBuildPostEvent, HostAdapter::observe, context) try {
   if (!xpool::debug::options().graph_observer.enable) {
     return;
   }
@@ -49,9 +48,24 @@ XPOOL_HOST_HOOK_FN(xpool::hooks::FfnLaneGraphBuildPostEvent, HostAdapter::observ
         });
       })));
 
-  timeline::submit_graph_structure(std::move(lane_graph), true, context.executor_lane_index);
+  const auto identity = timeline::submit_graph_structure(std::move(lane_graph), true, context.executor_lane_index);
+  timeline::attach_lane_graph_activity(context, identity);
+} catch (const std::exception &error) {
+  LOG(WARNING) << "xpool Lane Graph observation failed: " << error.what();
 }
 
-XPOOL_HOST_HOOK_FN(xpool::hooks::FfnExecutionFinalizePostEvent, HostAdapter::observe, context) {}
+XPOOL_HOST_HOOK_FN(xpool::hooks::FfnExecutionInstallPostEvent, HostAdapter::observe, context) try {
+  if (xpool::debug::options().graph_observer.enable)
+    timeline::record_native_graph_install();
+} catch (const std::exception &error) {
+  LOG(WARNING) << "xpool Graph installation observation failed: " << error.what();
+}
+
+XPOOL_HOST_HOOK_FN(xpool::hooks::FfnExecutionFinalizePostEvent, HostAdapter::observe, context) try {
+  if (xpool::debug::options().graph_observer.enable)
+    timeline::record_native_graph_retirement();
+} catch (const std::exception &error) {
+  LOG(WARNING) << "xpool Graph retirement observation failed: " << error.what();
+}
 
 } // namespace xpool::devkit::graph_observer

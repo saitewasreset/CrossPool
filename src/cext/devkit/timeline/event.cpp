@@ -211,11 +211,10 @@ void Event::validate(std::uint64_t producer, std::uint64_t source_clock_domain_i
       fail(ParseErrorCode::InvalidEvent, 28, "Graph template or execution identity mismatch");
     if (activity && data0 == 2 && present(3))
       fail(ParseErrorCode::InvalidEvent, 72, "Eager execution cannot carry a template");
-    constexpr auto device_boundary = std::uint64_t{1} << 63;
     if (kind == 507 || kind == 508) {
-      if (graph_execution <= device_boundary)
+      if (graph_execution <= kDeviceGraphExecutionBase)
         fail(ParseErrorCode::InvalidEvent, 80, "Device Graph execution is outside its identity range");
-    } else if (data3 != 0 || (present(4) && graph_execution >= device_boundary))
+    } else if (data3 != 0 || (present(4) && graph_execution >= kDeviceGraphExecutionBase))
       fail(ParseErrorCode::InvalidEvent, 80, "Host Graph Context or execution range mismatch");
   } else if (kind == 550) {
     if (data0 < 1 || data0 > 4 || data1 == 0 || data3 != 0 || data4 != 0)

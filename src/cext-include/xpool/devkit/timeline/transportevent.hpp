@@ -43,12 +43,12 @@ XPOOL_HOST_DEVICE_FN inline std::uint32_t transport_boundary(xpool::hooks::Trans
 /// No identity allocation or reservation. Invalid enums become kind150; legal
 /// enums with bad geometry remain ordinary events. False clears the output and
 /// means required identity/current/result facts are unavailable, not a drop count.
-XPOOL_HOST_DEVICE_FN inline bool make_transport_event(const TransportRecordingEndpoint &endpoint, BatchSource source,
+XPOOL_HOST_DEVICE_FN inline bool make_transport_event(const TransportRecordingEndpoint &endpoint,
+                                                      const TransportCurrent &current, BatchSource source,
                                                       xpool::hooks::TransportProtocolEventKind kind,
                                                       std::uint64_t time_ns, Event &output) {
   output = {};
   const auto boundary = transport_boundary(kind);
-  const auto &current = endpoint.current;
   const auto &operation = current.operation;
   const auto own = endpoint.role == 1 ? (boundary >= 100 && boundary <= 102) || (boundary >= 107 && boundary <= 110)
                                       : endpoint.role == 2 && boundary >= 103 && boundary <= 106;
@@ -91,11 +91,44 @@ XPOOL_HOST_DEVICE_FN inline bool make_transport_event(const TransportRecordingEn
     output.output_requirement = requirement;
     output.dp_row_layout = layout;
   }
+  if (invalid == 0 && endpoint.role == static_cast<std::uint32_t>(EventRole::Instance) && current.graph.owner != 0 &&
+      current.graph.execution != 0 && current.graph.execution < kDeviceGraphExecutionBase) {
+    output.presence |= static_cast<std::uint32_t>(Presence::GraphExecution);
+    output.graph_owner = current.graph.owner;
+    output.graph_execution = current.graph.execution;
+    if (current.graph.graph_template != 0) {
+      output.presence |= static_cast<std::uint32_t>(Presence::GraphTemplate);
+      output.graph_template = current.graph.graph_template;
+    }
+  }
+
   if (boundary >= 106) {
     output.presence |= static_cast<std::uint32_t>(Presence::Result);
     output.result_code = static_cast<std::uint32_t>(current.result);
   }
   return true;
+}
+
+/// Assemble a transition while the caller still owns the Endpoint current facts.
+XPOOL_HOST_DEVICE_FN inline bool make_transport_event(const TransportRecordingEndpoint &endpoint, BatchSource source,
+                                                      xpool::hooks::TransportProtocolEventKind kind,
+                                                      std::uint64_t time_ns, Event &output) {
+  return make_transport_event(endpoint, endpoint.current, source, kind, time_ns, output);
+}
+
+/// Assemble acknowledgement evidence from the old kernel after Idle is visible.
+XPOOL_HOST_DEVICE_FN inline bool make_transport_acknowledgement(
+    const TransportRecordingEndpoint &endpoint, BatchSource source, const xpool::transport::OperationFact &operation,
+    const xpool::transport::RequestMetadata &request, std::uint64_t rows, xpool::ffn::ResultCode result,
+    std::uint64_t time_ns, Event &output, GraphExecutionFact graph = {}) {
+  const auto snapshot = TransportCurrent{.operation = operation,
+                                         .request = request,
+                                         .payload_rows = rows,
+                                         .result = result,
+                                         .graph = graph,
+                                         .result_known = true};
+  return make_transport_event(endpoint, snapshot, source, xpool::hooks::TransportProtocolEventKind::ResultAcknowledged,
+                              time_ns, output);
 }
 
 } // namespace xpool::devkit::timeline
