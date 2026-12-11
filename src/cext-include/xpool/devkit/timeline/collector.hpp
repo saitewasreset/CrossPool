@@ -93,6 +93,8 @@ public:
   /// earlier stop reason; uncertainty independently prevents exact totals,
   /// known pending or a complete tail for every subsequent quality image.
   void fail_transfer() noexcept;
+  /// Mark incomplete external evidence while keeping Event admission and export active.
+  void mark_uncertain_tail() noexcept;
   /// Whether the source driver must close admission and drain known losses.
   bool stop_requested() const noexcept { return reason_.load(std::memory_order_acquire) != 0; }
   /// Record independent view/attachment/sample facts, never Event attempts.

@@ -67,3 +67,27 @@ TEST(TimelineAttachmentTest, PublishesRoutingIndexForBothPayloadOutcomes) {
   }
   std::filesystem::remove_all(outdir);
 }
+
+TEST(TimelineAttachmentTest, RoutingIndexUsesMetadataReserveAfterPayloadAdmissionFails) {
+  auto pattern = std::string{"/tmp/xpool-routing-quota-XXXXXX"};
+  ASSERT_NE(::mkdtemp(pattern.data()), nullptr);
+  const auto root = std::filesystem::path{pattern};
+  const auto source = timeline::BatchSource{.producer = 7, .clock_domain_id = 8};
+  const auto host = timeline::MemoryBudget::create(8 << 20);
+  const auto catalog = timeline::MetadataCatalog::create(host, source);
+  constexpr auto metadata_reserve = std::size_t{4096};
+  auto disk = timeline::DiskBudget{metadata_reserve + 1, metadata_reserve};
+  auto writer = timeline::RawWriter{*catalog, root, *host, disk};
+
+  // A failed payload admission creates no extent and leaves the close reserve.
+  const auto payload = std::string_view{"payload"};
+  EXPECT_THROW(writer.publish_attachment("routing/7.safetensors", std::as_bytes(std::span{payload})),
+               timeline::CollectionError);
+  EXPECT_EQ(disk.report().used, 0U);
+  EXPECT_FALSE(std::filesystem::exists(root / "routing/7.safetensors.tmp"));
+  timeline::detail::publish_routing_index(writer, source, {}, std::nullopt);
+  const auto index = root / "attachments.7.json";
+  EXPECT_EQ(disk.report().used, std::filesystem::file_size(index));
+  EXPECT_TRUE(read_json(index).at("complete").get<bool>());
+  std::filesystem::remove_all(root);
+}

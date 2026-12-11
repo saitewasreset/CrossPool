@@ -388,14 +388,18 @@ void CollectionService::write() {
         } catch (const CollectionError &error) {
           entry.collector().record(ExternalCounter::AttachmentPublishFailed, job->routing_count());
           failure(error);
-          if (error.code() == CollectionErrorCode::ResourceBudget)
-            entry.collector().fail(StopReason::DiskQuota);
-          else
-            mark_failure(entry.collector(), error.code());
+          // Attachment failures leave accepted Event batches eligible for export.
+          if (!job->is_routing()) {
+            if (error.code() == CollectionErrorCode::ResourceBudget)
+              entry.collector().fail(StopReason::DiskQuota);
+            else
+              mark_failure(entry.collector(), error.code());
+          }
         } catch (const std::exception &error) {
           entry.collector().record(ExternalCounter::AttachmentPublishFailed, job->routing_count());
           failure(CollectionErrorCode::Io, job->source().producer, "attachment serialization failed", error.what());
-          entry.collector().fail(StopReason::IoError);
+          if (!job->is_routing())
+            entry.collector().fail(StopReason::IoError);
         }
       }
     }

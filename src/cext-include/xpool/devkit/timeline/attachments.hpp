@@ -100,13 +100,13 @@ struct RoutingSource {
 };
 /// Borrow the original preparation facts for Routing publication.
 RoutingSource routing_source();
-/// Borrow the already activated Device Source for the real Routing Hook.
-BufferView routing_event_buffer();
 /// Queue a drained Routing payload. The retained reservation precedes all CPU
 /// tensor and header allocations and survives until Writer serialization ends.
 void submit_routing_attachments(std::vector<RoutingAttachment> records, MemoryBudget::Reservation charge);
 /// Submit independently observed attachment outcome totals once after drain.
 void record_routing_counts(std::uint64_t attempted, std::uint64_t full, std::uint64_t oversized);
+/// Record a known failure after Device retention.
+void record_routing_failure(ExternalCounter counter, std::uint64_t count);
 /// Mark an uncertain Routing copy independently of any prior stop reason.
 [[noreturn]] void fail_routing_transfer(std::string_view operation, std::string_view cause);
 /// Admit independent Routing Device payload before CUDA allocation.

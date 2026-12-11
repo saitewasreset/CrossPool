@@ -14,6 +14,8 @@ public:
   virtual ~ArtifactJob() = default;
   /// Registered source selects the exact existing Writer and disk ledger.
   virtual BatchSource source() const noexcept = 0;
+  /// Routing errors are reported independently of Event export.
+  virtual bool is_routing() const noexcept { return false; }
   /// Number of Routing attachment outcomes affected by a publication failure.
   virtual std::size_t routing_count() const noexcept { return 0; }
   /// Publish at most once. Typed failures retain the published prefix.

@@ -115,10 +115,10 @@ public:
              MemoryBudget::Reservation charge)
       : owner_(std::move(owner)), charge_(std::move(charge)), records_(std::move(records)) {}
   BatchSource source() const noexcept override { return owner_->device->source(); }
-  std::size_t routing_count() const noexcept override { return records_.size(); }
+  bool is_routing() const noexcept override { return true; }
+  std::size_t routing_count() const noexcept override { return payload_published_ ? 0 : records_.size(); }
   void write(RawWriter &writer) override {
     const auto path = "routing/" + std::to_string(source().producer) + ".safetensors";
-    auto published = false;
     auto failure = std::exception_ptr{};
     try {
       if (!routing_encoder)
@@ -126,14 +126,14 @@ public:
                               "Safetensors encoder is not installed");
       const auto bytes = routing_encoder(source(), records_);
       writer.publish_attachment(path, std::as_bytes(std::span{bytes}));
-      published = true;
+      payload_published_ = true;
     } catch (...) {
       failure = std::current_exception();
     }
-    const auto published_path = published ? std::optional<std::string_view>{path} : std::nullopt;
+    const auto published_path = payload_published_ ? std::optional<std::string_view>{path} : std::nullopt;
     try {
       owner_->device->add_artifact(
-          1, "routing", published ? MetadataArtifactStatus::Published : MetadataArtifactStatus::PublishFailed,
+          1, "routing", payload_published_ ? MetadataArtifactStatus::Published : MetadataArtifactStatus::PublishFailed,
           published_path);
       owner_->device->ensure_revision();
       writer.publish_pending_metadata();
@@ -164,6 +164,7 @@ private:
   std::shared_ptr<AttachmentOwner> owner_;
   MemoryBudget::Reservation charge_;
   std::vector<RoutingAttachment> records_;
+  bool payload_published_ = false;
 };
 } // namespace
 
@@ -405,12 +406,6 @@ RoutingSource routing_source() {
                           "Routing Source is not a Fabric member");
   return {owner->device_channel->buffer_view(), owner->generation, *pe};
 }
-BufferView routing_event_buffer() {
-  const auto lock = std::lock_guard{owner_mutex};
-  if (!owner || !owner->device_channel)
-    throw CollectionError(CollectionErrorCode::MetadataUnavailable, 0, "Routing Source is not prepared");
-  return owner->device_channel->buffer_view();
-}
 void record_routing_counts(std::uint64_t attempted, std::uint64_t full, std::uint64_t oversized) {
   const auto lock = std::lock_guard{owner_mutex};
   if (!owner || !owner->device_channel)
@@ -420,10 +415,16 @@ void record_routing_counts(std::uint64_t attempted, std::uint64_t full, std::uin
   collector.record(ExternalCounter::AttachmentCapacityExhausted, full);
   collector.record(ExternalCounter::AttachmentPayloadOversize, oversized);
 }
+void record_routing_failure(ExternalCounter counter, std::uint64_t count) {
+  const auto lock = std::lock_guard{owner_mutex};
+  if (!owner || !owner->device_channel)
+    throw CollectionError(CollectionErrorCode::MetadataUnavailable, 0, "Routing counters have no Source");
+  owner->device_channel->collector().record(counter, count);
+}
 [[noreturn]] void fail_routing_transfer(std::string_view operation, std::string_view cause) {
   const auto lock = std::lock_guard{owner_mutex};
   if (owner && owner->device_channel)
-    owner->device_channel->collector().fail_transfer();
+    owner->device_channel->collector().mark_uncertain_tail();
   throw CollectionError(CollectionErrorCode::Transfer, owner ? owner->device->source().producer : 0,
                         std::string{operation}, std::nullopt, std::string{cause});
 }

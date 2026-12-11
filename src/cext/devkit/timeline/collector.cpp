@@ -304,8 +304,10 @@ void Collector::fail(StopReason reason) noexcept {
 
 void Collector::fail_transfer() noexcept {
   fail(StopReason::IoError);
-  transfer_uncertain_.store(true, std::memory_order_release);
+  mark_uncertain_tail();
 }
+
+void Collector::mark_uncertain_tail() noexcept { transfer_uncertain_.store(true, std::memory_order_release); }
 
 void Collector::record(ExternalCounter counter, std::uint64_t count) {
   const auto index = static_cast<std::size_t>(counter);
