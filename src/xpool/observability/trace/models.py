@@ -15,6 +15,7 @@ class TraceErrorCode(StrEnum):
     """Stable categories for input, publication, processor and SQL failures."""
 
     INPUT = "input"
+    CLOCK_ROLLBACK = "clock_rollback"
     OUTPUT = "output"
     DEPENDENCY_MISSING = "dependency_missing"
     TOOL_VERSION = "tool_version"

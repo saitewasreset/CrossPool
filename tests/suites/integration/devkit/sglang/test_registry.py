@@ -8,6 +8,7 @@ import pytest
 
 import xpool.devkit.registry
 import xpool.integrations.sglang.devkit.graph_observer
+from xpool.config import DebugConfig, TimelineDebugConfig
 from xpool.native import RuntimeRole
 from xtest.harness.support.config import install_test_config, reset_global_config
 from xtest.harness.support.devkit import observer_enabled_config
@@ -51,3 +52,21 @@ def test_registry_skips_graph_observer_for_atnagent(
     install_test_config(config=observer_enabled_config("graph_observer", tmp_path))
 
     xpool.devkit.registry.install("xpool.integrations.sglang.devkit")
+
+
+def test_registry_installs_graph_in_unified_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    installed: list[bool] = []
+    base = observer_enabled_config("graph_observer", tmp_path)
+    config = base.model_copy(update={"debug": DebugConfig(timeline=TimelineDebugConfig(enable=True, outdir=tmp_path))})
+    monkeypatch.setattr(xpool.devkit.registry, "get_runtime_role", lambda: RuntimeRole.INSTANCE)
+    monkeypatch.setattr(xpool.integrations.sglang.devkit.graph_observer, "install", lambda: installed.append(True))
+    install_test_config(config=config)
+
+    xpool.devkit.registry.install("xpool.integrations.sglang.devkit")
+
+    assert installed == [True]
+    with pytest.raises(ValueError, match="cannot be enabled together"):
+        DebugConfig(
+            timeline=config.debug.timeline,
+            graph_observer=observer_enabled_config("graph_observer", tmp_path).debug.graph_observer,
+        )

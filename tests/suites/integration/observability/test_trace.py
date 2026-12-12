@@ -4,13 +4,14 @@ import json
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
+from uuid import UUID
 
 import numpy as np
 import pytest
 from perfetto.protos.perfetto.trace.perfetto_trace_pb2 import Trace
 from safetensors.numpy import save_file
 from tests.support.observability import RUN_ID, calibration_events, event, presence
-from tests.support.trace import anomaly, checkpoint, publish_inputs, transport_pair
+from tests.support.trace import anomaly, checkpoint, publish_capture_fixture, publish_inputs, transport_pair
 
 from xpool.cli.main import main
 from xpool.config import XpoolConfig
@@ -234,15 +235,15 @@ def test_cli_paths_input_preservation_and_offline_queries(
 ) -> None:
     monkeypatch.delenv("XPOOL_CONFIG", raising=False)
     raw = tmp_path / "raw"
-    manifest = publish_inputs(raw, trace_events())
-    before = {path: path.read_bytes() for path in raw.iterdir()}
-    arguments = ["--input-dir", str(raw), "--manifest", str(manifest)]
+    manifest = publish_capture_fixture(raw, trace_events())
+    before = {path: path.read_bytes() for path in raw.rglob("*") if path.is_file()}
+    arguments = ["--input", str(raw)]
     assert main(["trace", "validate", *arguments, "--output-dir", str(tmp_path / "validation")]) == 0
     quality = json.loads((tmp_path / "validation/quality.json").read_text())
     assert quality["anomalous_operation_count_lower_bound"] == 0
     assert quality["anomalous_operation_count_exact"] is False
     bundle = tmp_path / "bundle"
-    assert main(["trace", "export", *arguments, "--output-dir", str(bundle)]) == 0
+    assert main(["trace", "export", "--input", str(manifest), "--output-dir", str(bundle)]) == 0
     query = tmp_path / "queries.sql"
     query.write_text("SELECT 9223372036854775807 AS exact_integer, NULL AS missing")
     assert (
@@ -264,7 +265,7 @@ def test_cli_paths_input_preservation_and_offline_queries(
     )
     results = json.loads((tmp_path / "result/query.json").read_text())
     assert all(item["rows"] == [[9223372036854775807, None]] for item in results)
-    assert before == {path: path.read_bytes() for path in raw.iterdir()}
+    assert before == {path: path.read_bytes() for path in raw.rglob("*") if path.is_file()}
 
 
 def test_user_sql_error_keeps_query_context_and_no_complete_result(tmp_path: Path, processor: Path) -> None:
@@ -508,8 +509,8 @@ def test_reference_bundle_and_sql_fixtures(processor: Path) -> None:
 def test_processor_preserves_anomalous_request_and_lower_bound(tmp_path: Path, processor: Path, vector_id: str) -> None:
     retained = anomaly(vector_id)
     root = tmp_path / "raw"
-    manifest = publish_inputs(root, (retained,))
-    arguments = ["--input-dir", str(root), "--manifest", str(manifest)]
+    manifest = publish_capture_fixture(root, (retained,))
+    arguments = ["--input", str(manifest)]
     assert main(["trace", "validate", *arguments, "--output-dir", str(tmp_path / "validation")]) == 0
     output = tmp_path / "bundle"
     assert main(["trace", "export", *arguments, "--output-dir", str(output)]) == 0
@@ -578,3 +579,36 @@ def test_query_cli_reports_missing_processor_without_network(
     )
     assert "dependency_missing" in capsys.readouterr().err
     assert not (tmp_path / "results/query.json").exists()
+
+
+def test_completed_capture_requires_final_source_and_rejects_rollback(tmp_path: Path) -> None:
+    from xpool.observability.trace.capture import FinalSource, publish_capture
+    from xpool.observability.trace.inputs import load_capture
+
+    raw = tmp_path / "raw"
+    events = trace_events()
+    manifest = publish_capture_fixture(raw, events)
+    host_event = next(
+        item
+        for item in events
+        if any(
+            producer.id == item.source.identity.producer and producer.source == "host"
+            for producer in item.metadata.producers
+        )
+    )
+    producer = host_event.source.identity.producer
+    clock = next(clock for clock in host_event.metadata.clock_domains if clock.raw_epoch is not None)
+    receipt = raw / f"final.{producer}.json"
+    summary = FinalSource.model_validate_json(receipt.read_bytes())
+    receipt.write_text(
+        summary.model_copy(update={"device_clock": clock.id, "rollback": (2, 100, 90)}).model_dump_json()
+    )
+    with pytest.raises(TraceError, match="attempt 2") as caught:
+        load_capture(manifest)
+    assert caught.value.code == TraceErrorCode.CLOCK_ROLLBACK
+
+    manifest.unlink()
+    receipt.unlink()
+    with pytest.raises(FileNotFoundError):
+        publish_capture(raw, UUID(summary.run_id), {producer}, 1 << 20)
+    assert not manifest.exists()

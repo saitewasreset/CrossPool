@@ -10,12 +10,11 @@ from xpool.observability.trace import (
     QueryName,
     TraceError,
     export_traces,
-    load_inputs,
     setup_processor,
     write_queries,
 )
 from xpool.observability.trace.export import encoded, quality_summary
-from xpool.observability.trace.inputs import prepare_output
+from xpool.observability.trace.inputs import load_capture, prepare_output
 from xpool.utils.cli import CliCommandGroup, RunnableCliCommand
 
 
@@ -64,8 +63,7 @@ class TraceValidateCommand(RunnableCliCommand[XpoolConfig]):
 
     def configure_parser(self, parser: argparse.ArgumentParser) -> None:
         """Require separate input, manifest and output paths."""
-        parser.add_argument("--input-dir", type=Path, required=True)
-        parser.add_argument("--manifest", type=Path, required=True)
+        parser.add_argument("--input", type=Path, required=True)
         parser.add_argument("--output-dir", type=Path, required=True)
         parser.set_defaults(trace_handler=self.run_offline)
 
@@ -76,8 +74,8 @@ class TraceValidateCommand(RunnableCliCommand[XpoolConfig]):
     def run_offline(self, args: argparse.Namespace) -> int:
         """Keep evidence failures structured and return a CLI validation status."""
         try:
-            view, index, input_paths = load_inputs(args.input_dir, args.manifest)
-            prepare_output(args.output_dir, (args.input_dir, args.manifest))
+            view, index, input_paths = load_capture(args.input)
+            prepare_output(args.output_dir, (args.input if args.input.is_dir() else args.input.parent,))
             (args.output_dir / "calibration.json").write_text(build_calibration_report(index, view).to_json())
             (args.output_dir / "quality.json").write_text(
                 encoded(
@@ -109,8 +107,14 @@ class TraceExportCommand(TraceValidateCommand):
     def run_offline(self, args: argparse.Namespace) -> int:
         """Publish only derived artifacts, leaving every input unchanged."""
         try:
-            view, index, input_paths = load_inputs(args.input_dir, args.manifest)
-            export_traces(view, index, args.output_dir, protected=(args.input_dir, args.manifest), inputs=input_paths)
+            view, index, input_paths = load_capture(args.input)
+            export_traces(
+                view,
+                index,
+                args.output_dir,
+                protected=(args.input if args.input.is_dir() else args.input.parent,),
+                inputs=input_paths,
+            )
         except (TraceError, ObservationError) as error:
             print(str(error), file=sys.stderr)
             return 2

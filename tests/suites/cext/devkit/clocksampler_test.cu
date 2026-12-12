@@ -54,6 +54,7 @@ TEST(ClockSamplerTest, PublishesRealSamplesThroughSharedWriter) {
   EXPECT_EQ(quality.counters.sample_failed, 0U);
   EXPECT_EQ(quality.counters.sample_attempted, quality.counters.exported);
   EXPECT_TRUE(std::filesystem::exists(outdir / "chunks/1/1.xpool"));
+  EXPECT_TRUE(std::filesystem::exists(outdir / "final.1.json"));
   std::filesystem::remove_all(directory.data());
 }
 

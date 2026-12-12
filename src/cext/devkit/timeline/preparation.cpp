@@ -64,9 +64,6 @@ std::shared_ptr<CollectionService> ProcessPreparation::collection_service() {
 
 void ProcessPreparation::configure(CollectionPolicy policy) {
   const auto lock = std::lock_guard{mutex_};
-  if (policy.unified)
-    throw CollectionError(CollectionErrorCode::MetadataUnavailable, 0,
-                          "xpool unified preparation requires its production providers");
   if (policy_ && *policy_ != policy)
     throw CollectionError(CollectionErrorCode::MetadataUnavailable, 0,
                           "xpool observation policy cannot change after bootstrap");

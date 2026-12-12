@@ -110,3 +110,52 @@ def publish_inputs(root: Path, events: tuple[Event, ...], *, artifacts: tuple[Ar
     manifest = root / "inputs.json"
     manifest.write_text(TraceInputs(chunks=tuple(chunks), metadata=tuple(metadata)).model_dump_json(indent=2))
     return manifest
+
+
+def publish_capture_fixture(root: Path, events: tuple[Event, ...]) -> Path:
+    """Publish native-shaped filenames and final Source records for CLI tests."""
+    from uuid import UUID
+
+    from xpool.observability.trace.capture import FinalSource, publish_capture
+
+    publish_inputs(root, events)
+    producers = {event.source.identity.producer for event in events}
+    run_id = events[0].metadata.run_id
+    for producer in producers:
+        chunk = root / f"chunks/{producer}/1.xpool"
+        chunk.parent.mkdir(parents=True)
+        (root / f"chunk-{producer}.xpool").rename(chunk)
+        document = next(event.metadata for event in events if event.source.identity.producer == producer)
+        (root / f"metadata-{producer}.json").rename(root / f"metadata.{producer}.{document.revision}.json")
+        sequences = [event.record.event_sequence for event in events if event.source.identity.producer == producer]
+        count = len(sequences)
+        counters = Counters.model_validate(
+            dict.fromkeys(Counters.model_fields, 0)
+            | dict(attempted=count, committed=count, copied=count, exported=count)
+        )
+        quality = checkpoint(run_id, 0).model_copy(
+            update={
+                "producer_id": producer,
+                "last_attempted_sequence": max(sequences),
+                "counters": counters,
+                "collection_state": "closed",
+                "export_state": "closed",
+                "tail": "complete",
+            }
+        )
+        (root / f"quality.{producer}.1.json").write_text(quality.model_dump_json())
+        receipt = FinalSource(
+            contract_version=8,
+            run_id=run_id,
+            producer_id=producer,
+            chunks=1,
+            metadata=1,
+            quality=1,
+            final_quality_revision=1,
+            device_clock=0,
+            rollback=None,
+        )
+        (root / f"final.{producer}.json").write_text(receipt.model_dump_json())
+    (root / "inputs.json").unlink()
+    publish_capture(root, UUID(run_id), producers, 1 << 20)
+    return root / "manifest.json"

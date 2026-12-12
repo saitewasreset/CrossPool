@@ -165,6 +165,7 @@ void RawWriter::publish_metadata_directories(const MetadataRevision &document) {
     final_path_ += ".json";
     publish_file(document.bytes, DiskKind::Metadata);
     directory_metadata_[directory] = document.revision;
+    ++published_metadata_;
   }
 }
 
@@ -186,6 +187,7 @@ void RawWriter::publish(BatchView batch) {
   append_number(sequence);
   final_path_ += ".xpool";
   publish_file(encoded, DiskKind::Data);
+  ++published_chunks_;
 }
 
 void RawWriter::publish_pending_metadata() {
@@ -269,6 +271,22 @@ bool RawWriter::write_one(Collector &collector) {
   return true;
 }
 
+void RawWriter::publish_final(std::uint64_t device_clock, std::optional<std::array<std::uint64_t, 3>> rollback) {
+  const auto lock = std::lock_guard{directory_mutex_};
+  auto output = detail::source_json(source_);
+  output["chunks"] = published_chunks_;
+  output["metadata"] = published_metadata_;
+  output["quality"] = published_quality_;
+  output["final_quality_revision"] = quality_revision_;
+  output["device_clock"] = device_clock;
+  output["rollback"] = rollback ? nlohmann::ordered_json(*rollback) : nlohmann::ordered_json(nullptr);
+  const auto bytes = detail::dump_artifact(output, source_.producer, "final Source record", CollectionErrorCode::Io);
+  begin_path("final.", 0);
+  append_number(source_.producer);
+  final_path_ += ".json";
+  publish_file(std::as_bytes(std::span{bytes}), DiskKind::Metadata);
+}
+
 void RawWriter::publish_quality(const QualitySnapshot &snapshot) {
   const auto lock = std::lock_guard{directory_mutex_};
   if (snapshot.contract_version != kContractVersion || snapshot.run_id != source_.run_id ||
@@ -332,6 +350,7 @@ void RawWriter::publish_quality(const QualitySnapshot &snapshot) {
     publish_file(std::as_bytes(std::span{bytes}), DiskKind::Metadata);
   }
   quality_revision_ = snapshot.revision;
+  ++published_quality_;
 }
 
 } // namespace xpool::devkit::timeline

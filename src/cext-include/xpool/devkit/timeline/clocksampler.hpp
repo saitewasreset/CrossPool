@@ -62,6 +62,14 @@ public:
   /// Registered Host publishing Source.
   BatchSource source() const noexcept { return source_; }
 
+  struct Rollback {
+    std::uint64_t attempt;
+    std::uint64_t previous;
+    std::uint64_t current;
+  };
+  std::optional<Rollback> rollback() const noexcept { return rollback_; }
+  std::uint64_t device_clock() const noexcept { return device_clock_; }
+
 private:
   enum class Failure : std::uint64_t { Enqueue = 1, Completion, Timeout, Shutdown };
   void submit(HostChannel &channel, Clock::time_point now);
@@ -84,6 +92,7 @@ private:
   std::uint64_t attempt_ = 0;
   std::uint64_t before_ = 0;
   std::optional<std::uint64_t> previous_;
+  std::optional<Rollback> rollback_;
   ClockSchedule schedule_;
   Clock::time_point submitted_{};
   bool pending_ = false;

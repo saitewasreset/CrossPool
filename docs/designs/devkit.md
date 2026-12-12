@@ -126,14 +126,20 @@ count each Event once. Exact metadata and cumulative Source quality are copied
 to each registered directory; every physical copy uses the shared disk ledger.
 Equal directories coalesce publications. Configure sibling class directories
 under a common capture root for convenient offline consumption. Offline
-reconstruction takes explicit file inventories. Trace export requires
-input-relative paths and one Routing attachment root. List the files and closing
-index entries in the input manifest. Graph paths resolve relative to
-the Graph Run directory. Conversion outputs use a separate directory and quota.
+reconstruction takes explicit file inventories through the Python API.
 
-Unified mode remains gated on the complete association providers. Calibration
-uses the observed process's Host Source and the common Collector and Writer.
-Independent observation does not install a clock sampler.
+Unified mode uses `debug.timeline.enable` and `debug.timeline.outdir` and
+enables the applicable evidence classes. Independent Observer switches cannot
+be enabled concurrently. Each participating process installs its paired clock
+sampler and writes to the same Run directory. Independent observation does not
+install a clock sampler.
+
+After producer retirement, each Writer publishes a final Source record after
+its final quality checkpoint and attachment work. The daemon retains the
+expected Sources from committed Fabric Plans through shutdown. Once participants
+have exited, it inventories the Run, verifies final Source records and
+publishes `manifest.json` atomically. A missing final Source record prevents
+publication. Explicitly accounted losses can be represented in a closed Run.
 [Tooling](tooling.md#shared-serving-lifecycle) owns test-input validation and
 semantic qualification assertions.
 
@@ -152,7 +158,8 @@ attempt times out after one second or at the earlier shutdown deadline. Late
 completion permits retirement of the storage and its budget charge. It does
 not replace the recorded failure. Normal shutdown processes a final sample
 before sealing the Host Source when the common deadline permits it. A raw clock
-regression stops further attempts in that Epoch.
+regression stops further attempts in that Epoch. The sampler records the first
+regression in its final Source record independently of Event admission.
 
 The Writer publishes sampling outcomes through the shared artifact and quota
 path. Attempt counters are independent of Event admission and export.
@@ -224,11 +231,16 @@ multi-Device hardware precision.
 
 ## Offline Perfetto traces
 
-`xpool trace validate` and `xpool trace export` consume an explicit manifest of
-Event chunks, metadata, quality checkpoints, attachment indices and sampler
-declarations. Export publishes standard Perfetto protobuf traces, calibration and quality reports,
-then `bundle.json` as the completion marker. Raw inputs and Routing tensors
-remain unchanged.
+Pass `--input` to `xpool trace validate` or `xpool trace export` with either
+the completed Run directory or its manifest file. The manifest inventories raw
+files relative to its own directory. Offline analysis derives sampler
+declarations from final Source records and quality checkpoints. An exact
+closing sample count supplies the attempt range. A confirmed regression
+fails validation and export before either creates its output directory.
+
+`xpool trace export --input <run-directory> --output-dir <new-directory>`
+publishes standard Perfetto protobuf traces, calibration and quality reports,
+then `bundle.json` as the completion marker.
 
 Each raw clock domain has its own trace; supported calibrated Events also enter
 a unified trace per Run and common Host. Perfetto clock snapshots preserve the

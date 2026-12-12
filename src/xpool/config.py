@@ -80,8 +80,7 @@ class FfnSchedulingPolicy(StrEnum):
 class TimelineDebugConfig(BaseModel):
     """Immutable timeline collection preparation policy.
 
-    Valid policy is distinct from installed collection capabilities. Runtime
-    preparation still rejects unified mode until its providers are connected.
+    Applies to all observation providers in the Run.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -927,26 +926,35 @@ class DebugConfig(BaseModel):
         description="Real-FFN routing tensor observer settings.",
     )
 
+    @model_validator(mode="after")
+    def validate_observer_mode(self) -> DebugConfig:
+        """Require one configuration mode for the Run."""
+        if self.timeline.enable and any(
+            observer.enable
+            for observer in (
+                self.transport_observer,
+                self.fabric_observer,
+                self.graph_observer,
+                self.ffn_routing_observer,
+            )
+        ):
+            raise ValueError("unified timeline and independent Observers cannot be enabled together")
+        return self
+
     def native_options(self) -> xpool.native.debug.Options:
-        """Project the exact device-runtime debug options to native values.
-
-        Raises:
-            ConfigError: If unified collection providers are not prepared.
-        """
-
-        if self.timeline.enable:
-            raise ConfigError("xpool unified timeline providers are not prepared; collection cannot be enabled")
-
+        """Project the effective device-runtime debug options."""
         return xpool.native.debug.Options(
             transport_observer=xpool.native.debug.TraceObserverOptions(
-                enable=self.transport_observer.enable,
+                enable=self.timeline.enable or self.transport_observer.enable,
             ),
             fabric_observer=xpool.native.debug.TraceObserverOptions(
-                enable=self.fabric_observer.enable,
+                enable=self.timeline.enable or self.fabric_observer.enable,
             ),
-            graph_observer=xpool.native.debug.GraphObserverOptions(enable=self.graph_observer.enable),
+            graph_observer=xpool.native.debug.GraphObserverOptions(
+                enable=self.timeline.enable or self.graph_observer.enable
+            ),
             ffn_routing_observer=xpool.native.debug.FfnRoutingObserverOptions(
-                enable=self.ffn_routing_observer.enable,
+                enable=self.timeline.enable or self.ffn_routing_observer.enable,
                 record_capacity=self.ffn_routing_observer.record_capacity,
             ),
         )

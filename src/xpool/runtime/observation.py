@@ -175,7 +175,7 @@ class ObservationRuntime:
             return
         config = get_global_config().debug
         if policy.fabric_events and not self.fabric_prepared:
-            outdir = config.fabric_observer.outdir
+            outdir = config.timeline.outdir if policy.unified else config.fabric_observer.outdir
             if outdir is None:
                 raise ValueError("Fabric observation requires debug.fabric_observer.outdir")
             xpool.native.devkit.fabric_observer.prepare(
@@ -235,8 +235,8 @@ class ObservationRuntime:
         if not observer.cancel_preparation() and not observer.finish_retirement():
             raise RuntimeError("Fabric observation retirement remains unconfirmed; retaining its owner")
         self.fabric_prepared = False
-        if self.attachments_prepared:
-            xpool.native.devkit.graph_observer.finish_attachments(True)
+        if self.attachments_prepared and not xpool.native.devkit.graph_observer.finish_attachments(True):
+            raise RuntimeError("Attachment retirement remains unconfirmed")
 
     def endpoint_owner(self, instance_index: int, rank: int) -> int:
         """Resolve the actual AtnAgent Device Producer from authoritative rank placement."""
@@ -299,7 +299,8 @@ class ObservationRuntime:
 
         policy = timeline.read_policy()
         if policy is not None and policy.transport_events:
-            outdir = get_global_config().debug.transport_observer.outdir
+            debug = get_global_config().debug
+            outdir = debug.timeline.outdir if policy.unified else debug.transport_observer.outdir
             if outdir is None:
                 raise ValueError("Transport observation requires debug.transport_observer.outdir")
             site = self.participant.runtime_role

@@ -605,7 +605,7 @@ def solve_placement(
             + runtime_per_capacity * local_layer_capacity_count
             + runtime_per_signature * local_signature_count
         )
-        if config.debug.ffn_routing_observer.enable and router_signatures:
+        if (config.debug.timeline.enable or config.debug.ffn_routing_observer.enable) and router_signatures:
             routing_elements_upper = maximum_routing_elements
             routing_elements = model.new_int_var(0, routing_elements_upper, f"routing_elements_a{ffnagent_index}")
             model.add_max_equality(

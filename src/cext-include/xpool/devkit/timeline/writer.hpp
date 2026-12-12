@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory_resource>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -68,6 +69,7 @@ public:
   /// Publish one complete immutable timeline quality image from the fixed typed
   /// fields, including nullable pending and cumulative u64 counters.
   /// \throws CollectionError with resource_budget, metadata_unavailable or io.
+  void publish_final(std::uint64_t device_clock, std::optional<std::array<std::uint64_t, 3>> rollback);
   void publish_quality(const QualitySnapshot &snapshot);
   /// Publish a Run-relative immutable attachment on the Writer lane.
   void publish_attachment(std::string_view path, std::span<const std::byte> bytes, bool index = false,
@@ -99,6 +101,9 @@ private:
   std::pmr::string temporary_path_;
   std::byte *scratch_ = nullptr;
   AttemptSequence chunks_{};
+  std::uint64_t published_chunks_ = 0;
+  std::uint64_t published_metadata_ = 0;
+  std::uint64_t published_quality_ = 0;
   std::uint64_t quality_revision_ = 0;
 };
 

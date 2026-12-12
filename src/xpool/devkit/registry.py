@@ -38,7 +38,8 @@ def install(package_name: str = DEVKIT_PACKAGE) -> None:
             continue
         observer_name = module_info.name.rsplit(".", maxsplit=1)[-1]
         observer_config = getattr(config.debug, observer_name, None)
-        if getattr(observer_config, "enable", False) is not True:
+        unified_graph = config.debug.timeline.enable and observer_name == "graph_observer"
+        if not unified_graph and getattr(observer_config, "enable", False) is not True:
             continue
         previous_module = configured_module_by_name.setdefault(observer_name, module_info.name)
         if previous_module != module_info.name:

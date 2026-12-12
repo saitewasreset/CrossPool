@@ -171,6 +171,7 @@ void ClockSampler::poll(HostChannel &channel, Clock::time_point deadline, Failur
   const auto reading = *host_readout_;
   if (previous_ && reading < *previous_) {
     stopped_ = true;
+    rollback_ = Rollback{attempt_, *previous_, reading};
     const auto run = format_identity_uuid(source_.run_id);
     LOG(ERROR) << "clock_jump Run " << std::string_view{run.data(), run.size()} << " Host Producer " << source_.producer
                << " Device clock " << device_clock_ << " attempt " << attempt_;

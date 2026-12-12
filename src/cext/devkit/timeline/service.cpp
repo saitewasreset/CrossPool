@@ -390,6 +390,9 @@ void CollectionService::write() {
   auto next_quality = std::chrono::steady_clock::now();
   for (;;) {
     const auto collected = collection_done_.load(std::memory_order_acquire);
+    const auto sources = std::span{entries_}.first(source_count_.load(std::memory_order_acquire));
+    const auto unified =
+        collected && std::ranges::any_of(sources, [](const auto &entry) { return entry.sampler != nullptr; });
     auto complete = collected;
     const auto checkpoint = std::chrono::steady_clock::now() >= next_quality;
     auto job = std::shared_ptr<ArtifactJob>{};
@@ -438,12 +441,21 @@ void CollectionService::write() {
           if (!collector.stop_requested())
             entry.writer->publish_pending_metadata();
           collector.finish_export();
-          entry.finished = true;
         } else {
           complete = false;
         }
         if (checkpoint || (collected && !wrote))
           entry.writer->publish_quality(quality(collector));
+        if (collected && !wrote && attachments_done) {
+          if (unified) {
+            const auto rollback = entry.sampler ? entry.sampler->rollback() : std::nullopt;
+            std::optional<std::array<std::uint64_t, 3>> record;
+            if (rollback)
+              record = {rollback->attempt, rollback->previous, rollback->current};
+            entry.writer->publish_final(entry.sampler ? entry.sampler->device_clock() : 0, record);
+          }
+          entry.finished = true;
+        }
       } catch (const CollectionError &error) {
         failure(error);
         // RawWriter already attributes data/quota failures and leased losses.

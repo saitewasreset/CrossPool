@@ -777,6 +777,8 @@ class ControlPlane:
                 instance_owners=dict(membership.instance_owners),
             )
             self.context_state_capacity_policy = policy
+            if observation is not None and self.observation is not None and config.debug.timeline.enable:
+                self.observation.retain_capture(observation)
         logger.info(
             "fabric plan installed generation=%s model_count=%s pe_count=%s placement_seconds=%.3f elapsed=%.3fs",
             plan.generation.format(),
@@ -950,6 +952,15 @@ class ControlPlane:
                                     self.context_state_capacity_policy.close()
                                     self.context_state_capacity_policy = None
                                 self.closed = True
+                            if self.observation is not None:
+                                timeline = get_global_config().debug.timeline
+                                if timeline.enable and timeline.outdir is not None:
+                                    try:
+                                        self.observation.finalize_capture(
+                                            timeline.outdir, timeline.metadata_reserve_bytes
+                                        )
+                                    except (OSError, ValueError) as error:
+                                        logger.error("observation Run manifest publication failed detail=%s", error)
                             logger.info("shutdown completed pid=%s", os.getpid())
                             return
                     last_diagnostic = None

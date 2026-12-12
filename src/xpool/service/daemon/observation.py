@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
 import xpool.native
 from xpool.native.devkit import timeline
+from xpool.observability.trace.capture import publish_capture
 from xpool.observation import (
     ObservationDeviceRequest,
     ObservationParticipant,
@@ -30,9 +32,20 @@ class ObservationAdmission:
     def __init__(self) -> None:
         self.control_budget = timeline.MemoryBudget(1048576)
         self.run_id = uuid4()
+        self.capture_producers: set[int] = set()
         self.directory = timeline.IdentityDirectory(
             self.control_budget, str(self.run_id), process_capacity=128, device_capacity=128
         )
+
+    def retain_capture(self, preparation: ObservationPreparation) -> None:
+        """Retain the committed Plan's expected Sources through daemon shutdown."""
+        for participant in preparation.participants:
+            self.capture_producers.update((participant.host_producer, participant.device_producer))
+
+    def finalize_capture(self, outdir: Path, byte_limit: int) -> None:
+        """Publish the Run only after all committed participants finish."""
+        if self.capture_producers:
+            publish_capture(outdir / f"timeline.{self.run_id}", self.run_id, self.capture_producers, byte_limit)
 
     def participant(
         self,
